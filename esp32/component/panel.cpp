@@ -339,7 +339,8 @@ template <class Visitor> void visitBadges(Visitor visit) {
 
 Rect button(int row) { return {3, 2 + row * 34, std::min(88, panelWidth / 9), 32}; }
 Rect popup() {
-    const int w = std::min(350, panelWidth - 8), h = 104;
+    const int w = std::min(selected.signal ? 350 : 400, panelWidth - 8);
+    const int h = selected.signal ? 104 : 152;
 #ifdef TRANSPORT_CORE
     const int minY = transport::toolbarHeight + 2;
 #else
@@ -349,6 +350,24 @@ Rect popup() {
             std::clamp(selected.y > h + 20 ? selected.y - h - 14 : selected.y + 14, minY, panelHeight - h - 4),
             w, h};
 }
+Rect popupClose(Rect card) {
+    if (selected.signal) return {card.x + card.w - 40, card.y, 40, 36};
+    return {card.x + card.w - 56, card.y + 8, 48, 48};
+}
+Rect popupHeadcode(Rect card) {
+    const int x = card.x + 9;
+    const int width = std::min(popupClose(card).x - x - 8, textWidth(selected.head.c_str(), font(16)) + 16);
+    return {x, card.y + 18, width, 28};
+}
+#ifdef TRANSPORT_CORE
+Rect popupFollow(Rect card) {
+    const auto chip = popupHeadcode(card);
+    return {chip.x + chip.w + 8, card.y + 8, 116, 48};
+}
+bool canFollowSelection() {
+    return !selected.signal && selected.present && passengerMapDescription(current[selected.index]);
+}
+#endif
 void trackSelection(Selection &selected, bool followService = false) {
     if (selected.index < 0 || selected.signal)
         return;
@@ -432,15 +451,13 @@ void drawControls(lv_layer_t *layer) {
     const auto &m = markerInfo[selected.index];
     const int x = r.x + 9, w = r.w - 18;
     box(layer, r.x, r.y, r.w, r.h, Board, HemelEdge, 5);
-    text(layer, r.x + r.w - 34, r.y + 16, 28, "X", 14, Text);
     std::string where = m.track;
 #ifdef TRANSPORT_CORE
-    if (!selected.signal && selected.present && passengerMapDescription(current[selected.index]))
-        text(layer,r.x+r.w-112,r.y+16,67,"Follow",14,Text);
     if (selected.signal || !regionalLayout())
 #endif
         where += std::string(" | ") + m.id;
     if (selected.signal) {
+        text(layer, r.x + r.w - 34, r.y + 16, 28, "X", 14, Text);
         const unsigned aspect = offline ? 0 : current[selected.index].aspect;
         text(layer, x, r.y + 17, w - 35, m.signal, 16, Text, false);
         text(layer, x, r.y + 44, w,
@@ -451,18 +468,32 @@ void drawControls(lv_layer_t *layer) {
         text(layer, x, r.y + 70, w, where.c_str(), 12, Muted, false);
         text(layer, x, r.y + 90, w, m.bit, 12, Muted, false);
     } else {
-        text(layer, x, r.y + 17, w - 35, selected.head.c_str(), 16, Text, false);
+        const auto close = popupClose(r);
+        box(layer, close.x, close.y, close.w, close.h, Board, Edge, 8);
+        text(layer, close.x, close.y + close.h / 2, close.w, LV_SYMBOL_CLOSE, 16, Text);
+        const auto chip = popupHeadcode(r);
+        box(layer, chip.x, chip.y, chip.w, chip.h, TrainFill, -1, 4);
+        text(layer, chip.x, chip.y + chip.h / 2, chip.w, selected.head.c_str(), 16, TrainText);
+#ifdef TRANSPORT_CORE
+        if (canFollowSelection()) {
+            const auto follow = popupFollow(r);
+            box(layer, follow.x, follow.y, follow.w, follow.h, Board, -1, 8,
+                palette == darkPalette ? 0xa8ead2 : 0x185c43);
+            text(layer, follow.x, follow.y + follow.h / 2, follow.w, "Follow train", 16, Board);
+        }
+#endif
+        box(layer, r.x + 1, r.y + 63, r.w - 2, 1, Edge);
         const char *fallback =
             current[selected.index].kind == 2 ? "Signalling description" : "Service details unavailable";
-        text(layer, x, r.y + 41, w, selected.route.empty() ? fallback : selected.route.c_str(), 14, Text,
+        text(layer, x, r.y + 82, w, selected.route.empty() ? fallback : selected.route.c_str(), 16, Text,
              false);
-        text(layer, x, r.y + 65, w, selected.running.c_str(), 12, Text, false);
+        text(layer, x, r.y + 106, w, selected.running.c_str(), 14, Text, false);
         const char *condition = offline || current[selected.index].kind == 3 ? "Last known"
                                 : !selected.present                          ? "Last seen"
                                 : std::strncmp(m.id, "AB", 2) == 0           ? "Station report"
                                                                              : "Current";
         const std::string location = std::string(condition) + " | " + where;
-        text(layer, x, r.y + 87, w, location.c_str(), 12, Muted, false);
+        text(layer, x, r.y + 133, w, location.c_str(), 12, Muted, false);
     }
 }
 void chooseTrain(int id, int x, int y) {
@@ -479,11 +510,11 @@ void tap(int x, int y) {
         const auto r = popup();
         if (r.contains(x, y)) {
 #ifdef TRANSPORT_CORE
-            if (x>=r.x+r.w-120 && x<r.x+r.w-40 && y<r.y+36 && !selected.signal && selected.present && passengerMapDescription(current[selected.index])) {
+            if (canFollowSelection() && popupFollow(r).contains(x, y)) {
                 watchChanged=true; tracked=selected; registerIndex=-1; dismiss(); updateWatch(lv_tick_get()); return;
             }
 #endif
-            if (x >= r.x + r.w - 40 && y < r.y + 36)
+            if (popupClose(r).contains(x, y))
                 dismiss();
             return;
         }

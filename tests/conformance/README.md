@@ -22,4 +22,6 @@ CTest exercises single-touch and pinch transitions, toolbar hit areas in both or
 
 To check rail overlays in Chromium, serve the output of `node build-preview.mjs` and run `node tests/conformance/rail-overlay.cjs http://localhost:8000` with Playwright available to Node. Set `CHROME_BIN` to use a local Chrome installation. The check scrubs the Hemel recording and moves a train through each mapped regional berth while observing the infrastructure and camera.
 
+On the same build, `node tests/conformance/rail-card.cjs http://localhost:8000` checks the position and touch targets of **Follow train** and **×** on all three WCML maps at phone and tablet widths.
+
 For release acceptance, build the site, verify the public catalogue and hashes, open each scoped PWA online and reopen its recording offline. On a commissioned panel, record the running app, installed versions, free space and preferences. Install the core from Settings, update each app, open both and check their feeds and About versions. Restore the original app and compare preferences. [OTA commands and recovery](../../firmware/core/README.md)

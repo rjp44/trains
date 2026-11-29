@@ -78,12 +78,25 @@
             <span id="signal-indication" role="status"></span>
             <button id="close-signal" aria-label="Close signal details">×</button>
           </div>
-          <dialog id="train-popout" aria-labelledby="popout-title">
-            <header>
-              <h2 id="popout-title">Train details</h2>
-              <button id="close-train" aria-label="Close train details" autofocus>×</button>
+          <dialog id="train-popout" aria-labelledby="popout-headcode popout-title">
+            <header class="rail-card-header">
+              <b id="popout-headcode" class="traincode"></b>
+              <button id="follow-train" class="rail-card-action" type="button" hidden>Follow train</button>
+              <button id="close-train" class="rail-card-close" type="button" aria-label="Close train details" autofocus>×</button>
             </header>
-            <div id="train-content"></div>
+            <div id="train-content">
+              <h2 id="popout-title"></h2>
+              <p id="train-operator" hidden></p>
+              <dl id="train-times" hidden>
+                <div><dt>Booked times</dt><dd id="train-booked"></dd></div>
+                <div><dt>Reported running</dt><dd id="train-running"></dd></div>
+              </dl>
+              <p id="train-note" hidden></p>
+              <footer>
+                <span id="train-location"></span>
+                <span id="train-schedule" hidden></span>
+              </footer>
+            </div>
           </dialog>
         </div>
       </section>

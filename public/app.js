@@ -1,5 +1,5 @@
 import {railMonitor} from './rail-monitor.mjs';
-import {watchAction, stationPrompt} from './panel/watch.mjs';
+import {stationPrompt} from './panel/watch.mjs';
 import {panelSettings, settingGroup, trainLabelControl} from './panel/settings.mjs';
 import {mapGestures} from './panel/gestures.mjs';
 import {corridorSpacing, placeRailSigns, railViewProjection} from './rail-spacing.mjs';
@@ -780,76 +780,47 @@ function updateBranchStatus(merged) {
 
 }
 
+$('follow-train').onclick = () => {
+  if (!trainSelection) return;
+  const {current, service} = locateTrain(trainSelection, markers, state());
+  if (!current || !isTrainCode(trainSelection.head)) return;
+  monitor.follow(trainSelection.berth, trainSelection.head, service);
+  closeTrain();
+};
 function trainDetails(board) {
   const t = trainSelection;
   const { marker: m, current, service, ambiguous } = locateTrain(t, markers, board);
-  const identified = Boolean(service) || isTrainCode(t.head);
-  $('popout-title').textContent = identified ? 'Train details' : 'Berth description';
-  const box = $('train-content');
-  box.replaceChildren();
-  const title = node('div', undefined, 'servicehead');
-  title.append(node('b', t.head, 'traincode'));
-  title.append(
-    node(
-      'strong',
-      service
-        ? stationName(service.origin) + ' → ' + stationName(service.destination)
-        : identified
-          ? 'Train service'
-          : 'Signalling description',
-    ),
-  );
-  box.append(title);
-  if (current && isTrainCode(t.head)) box.append(watchAction('Follow',()=> {
-    monitor.follow(t.berth,t.head,service); closeTrain();
-  }));
-  const hhmm = (s) =>
-    s && /^\d{4}H?$/.test(s) ? s.slice(0, 2) + ':' + s.slice(2, 4) + (s.endsWith('H') ? '½' : '') : '—';
+  const train = isTrainCode(t.head);
+  $('popout-headcode').textContent = t.head;
+  $('popout-title').textContent = service
+    ? stationName(service.origin) + ' → ' + stationName(service.destination)
+    : train ? 'Train service' : 'Signalling description';
+  const follow = $('follow-train');
+  if ((!current || !train) && document.activeElement === follow) $('close-train').focus({preventScroll: true});
+  follow.hidden = !current || !train;
+  $('train-times').hidden = $('train-operator').hidden = $('train-schedule').hidden = !service;
+  $('train-note').hidden = Boolean(service);
   if (service) {
-    const delay = Number.isFinite(service.delay)
-      ? service.delay === 0
-        ? 'On time'
-        : Math.abs(service.delay) + ' min ' + (service.delay > 0 ? 'late' : 'early')
+    const hhmm = s => s && /^\d{4}H?$/.test(s)
+      ? s.slice(0, 2) + ':' + s.slice(2, 4) + (s.endsWith('H') ? '½' : '') : '—';
+    $('train-operator').textContent = operators[service.operator] || service.operator || 'Unknown operator';
+    $('train-booked').textContent = hhmm(service.departure) + ' → ' + hhmm(service.arrival);
+    $('train-running').textContent = Number.isFinite(service.delay)
+      ? service.delay === 0 ? 'On time' : Math.abs(service.delay) + ' min ' + (service.delay > 0 ? 'late' : 'early')
       : 'Timing unavailable';
-    const details = node('dl', undefined, 'serviceinfo');
-    for (const [k, v] of [
-      ['Booked times', hhmm(service.departure) + ' → ' + hhmm(service.arrival)],
-      ['Reported running', delay],
-      ['Operator', operators[service.operator] || service.operator || 'Unknown'],
-      ['Schedule UID', service.uid || '—'],
-    ]) {
-      details.append(node('dt', k), node('dd', v));
-    }
-    box.append(details);
-  } else
-    box.append(
-      node(
-        'p',
-        ambiguous
-          ? 'Several services share this headcode here.'
-          : identified
-            ? 'Service details unavailable for this description.'
-            : 'Operational code reported by the train describer.',
-        'empty',
-      ),
-    );
+    $('train-schedule').textContent = 'Schedule UID ' + (service.uid || '—');
+  } else {
+    $('train-note').textContent = ambiguous ? 'Several services share this headcode here.'
+      : train ? 'Service details unavailable for this description.' : 'Operational code reported by the train describer.';
+  }
   if (service?.action) {
-    box.append(
-      node(
-        'div',
-        (fresh('AB') ? 'Last station report' : 'Last known station report') +
-          ' · ' +
-          (service.action === 'departed' ? 'Departed ' : 'Arrived at ') +
-          layout.branches[1].stations.find((s) => s.code === service.station)?.name +
-          (service.at ? ' at ' + service.at : ''),
-        'detail',
-      ),
-    );
+    const stop = abbey.stations.find(s => s.code === service.station);
+    $('train-location').textContent = (fresh('AB') ? 'Last station report' : 'Last known station report') +
+      ' · ' + (service.action === 'departed' ? 'Departed ' : 'Arrived at ') + (stop?.name || service.station) +
+      (service.at ? ' at ' + service.at : '');
   } else {
     const condition = !fresh(t.area) ? 'Last known' : current ? 'Current' : 'Last seen';
-    box.append(
-      node('div', condition + ' · ' + m.track.name + ' · ' + markerLocation(m) + ' · ' + t.area, 'detail'),
-    );
+    $('train-location').textContent = condition + ' · ' + m.track.name + ' · ' + markerLocation(m) + ' · ' + t.area;
   }
 }
 const activeSchedules = new Map();

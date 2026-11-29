@@ -539,28 +539,6 @@ button:disabled {
     display: none;
   }
 }
-.servicehead {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.servicehead strong {
-  font-size: 15px;
-}
-.serviceinfo {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 3px 18px;
-  margin: 10px 0;
-  font-size: 12px;
-}
-.serviceinfo dd {
-  margin: 0;
-  color: var(--ink);
-}
-.serviceinfo dt {
-  color: var(--muted);
-}
 .station-target {
   cursor: zoom-in;
 }
@@ -608,58 +586,79 @@ button:disabled {
   width: 32px;
   height: 32px;
 }
-#train-popout h2 {
-  margin: 0;
-  font-size: 17px;
-  letter-spacing: -0.035em;
-}
 #train-popout {
   position: absolute;
   inset: auto;
   margin: 0;
   z-index: 5;
-  width: min(350px, calc(100% - 16px));
+  width: min(368px, calc(100% - 16px));
+  max-width: none;
   max-height: calc(100% - 16px);
-  overscroll-behavior: contain;
-  overflow: auto;
-  padding: 14px 17px 16px;
-  border: 1px solid #9cafa4;
-  border-radius: 10px;
-  color: var(--ink);
-  background: var(--paper);
-  box-shadow: 0 5px 32px #0c211e40;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--control-edge);
+  border-radius: 14px;
+  background: var(--board);
+  color: var(--board-heading);
+  box-shadow: 0 8px 30px #081b1d55;
 }
-#train-popout header {
+#train-popout[open] {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid #cdd5cc;
-  padding-bottom: 6px;
-  margin-bottom: 11px;
+  flex-direction: column;
 }
-#close-train {
-  line-height: 1;
-  min-width: 36px;
-  height: 36px;
-  border: 1px solid #b8c6bd;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  font-size: 22px;
+#popout-headcode {
+  padding: 5px 8px;
+  font-size: 16px;
+  letter-spacing: .03em;
+  background: var(--train-fill);
+  color: var(--train-text);
 }
-#train-popout .detail {
-  display: block;
-  line-height: 1.5;
+#train-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
 }
-#train-popout .serviceinfo {
+#popout-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  text-wrap: pretty;
+}
+#train-operator, #train-note {
+  margin-top: 4px;
+  color: var(--board-muted);
   font-size: 13px;
-  row-gap: 5px;
 }
-.marker,
-.trainrow,
-#close-train {
-  touch-action: manipulation;
+#train-times:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0 0;
 }
+#train-times dt {
+  margin-bottom: 3px;
+  color: var(--board-muted);
+  font-size: 12px;
+}
+#train-times dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+#train-content footer {
+  display: grid;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 9px 0 0;
+  border-color: var(--board-edge);
+  color: var(--board-muted);
+  font: 12px/1.4 var(--sans);
+}
+#train-schedule { font-family: var(--mono); font-size: 11px; }
+.marker, .trainrow { touch-action: manipulation; }
 @media (max-width: 600px) {
   #replaybar:not([hidden]) {
     flex-wrap: wrap;

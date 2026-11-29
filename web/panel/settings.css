@@ -280,3 +280,37 @@
 .station-prompt {border:1px solid #789083;border-radius:8px;padding:18px;color:CanvasText;background:Canvas;}
 .station-prompt strong {display:block;margin-bottom:12px;}
 .station-prompt button + button {margin-left:8px;}
+
+/* WCML detail cards keep the train action with its identifier. */
+.rail-card-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--board-edge, var(--edge));
+}
+.rail-card-header button {
+  flex: none;
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 8px;
+  line-height: 1;
+  touch-action: manipulation;
+}
+.rail-card-action {
+  padding: 0 16px;
+  border: 0;
+  background: var(--junction-label, var(--head));
+  color: var(--board, var(--ink));
+  font-size: 15px;
+  font-weight: 700;
+}
+.rail-card-close {
+  margin-inline-start: auto;
+  border: 1px solid var(--control-edge, var(--edge));
+  background: transparent;
+  color: inherit;
+  font-size: 24px;
+}
+.rail-card-close:hover { background: var(--control-hover, var(--edge)); }

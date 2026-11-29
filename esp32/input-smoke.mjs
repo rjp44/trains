@@ -49,7 +49,7 @@ try {
   const train = render(initial, ['567,266']);
   assert.notDeepEqual(diagram(train), diagram(normal));
   assert.deepEqual(diagram(train), diagram(render(null, ['567,266'])));
-  assert.deepEqual(render(initial, ['567,266', '722,165']), normal); // close button
+  assert.deepEqual(render(initial, ['567,266', '735,132']), normal); // close button
   assert.deepEqual(render(initial, ['567,266', '20,540']), normal); // tap outside
   const sector = ['40,17', '40,17'];
   const sectorFrame = render(initial, sector);

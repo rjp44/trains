@@ -27,10 +27,18 @@
       </header>
       <div id="tracks" aria-label="Train describer locations"></div>
     </main>
-    <dialog id="detail">
-      <button type="button" aria-label="Close details">×</button><small></small>
-      <h2></h2>
-      <div></div>
+    <dialog id="detail" aria-labelledby="detail-title detail-route">
+      <header class="rail-card-header">
+        <h2 id="detail-title"></h2>
+        <button type="button" id="detail-follow" class="rail-card-action" hidden>Follow train</button>
+        <button type="button" id="detail-watch" class="rail-card-action" hidden>Watch</button>
+        <button type="button" id="detail-close" class="rail-card-close" aria-label="Close details" autofocus>×</button>
+      </header>
+      <div class="detail-body">
+        <strong id="detail-route" hidden></strong>
+        <small id="detail-location"></small>
+        <div id="detail-lines"></div>
+      </div>
     </dialog>
   </body>
 </html>

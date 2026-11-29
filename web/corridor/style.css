@@ -146,26 +146,46 @@ button {
   background: #63bb7c;
 }
 #detail {
-  max-width: min(440px, 94vw);
+  width: min(400px, calc(100% - 16px));
+  max-width: none;
   max-height: 80dvh;
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--rail);
   color: var(--fg);
   background: var(--bg);
-  border-radius: 9px;
-  padding: 20px;
+  border-radius: 14px;
+  padding: 0;
   box-shadow: 0 12px 50px #0005;
 }
-#detail > button[aria-label] {
-  float: right;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-size: 24px;
+#detail[open] {
+  display: flex;
+  flex-direction: column;
 }
-#detail h2 {
-  margin: 0.3em 0;
-  font-size: 22px;
+#detail-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 18px;
+}
+#detail-title.traincode {
+  padding: 5px 8px;
+  border-radius: 3px;
+  background: var(--train-fill, #f7ca73);
+  color: #2c3029;
+  font: 700 16px ui-monospace, monospace;
+  letter-spacing: .03em;
+}
+.detail-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+#detail-route:not([hidden]) {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 19px;
+  line-height: 1.25;
 }
 #detail p {
   margin: 0.5em 0;

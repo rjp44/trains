@@ -1,5 +1,5 @@
 import { railMonitor } from './rail-monitor.mjs';
-import { watchAction } from './panel/watch.mjs';
+import { isTrainCode } from './hemel.mjs';
 import { lineBoard } from './line-board.mjs';
 import { Corridor } from './rail.mjs';
 import { createLiveFeed } from './live.mjs';
@@ -112,10 +112,12 @@ views.mark(view);
 board?.paint(view);
 sources.mark(0);
 document.title = manifest.name + ' · WCML';
-function rowDetails(title, location, lines) {
-  dialog.querySelector('small').textContent = location;
-  dialog.querySelector('h2').textContent = title;
-  dialog.querySelector('div').replaceChildren(
+function rowDetails(title, location, lines, route = '') {
+  $('#detail-title').textContent = title;
+  $('#detail-route').textContent = route;
+  $('#detail-route').hidden = !route;
+  $('#detail-location').textContent = location;
+  $('#detail-lines').replaceChildren(
     ...lines.filter(Boolean).map((line) => {
       const p = document.createElement('p');
       p.textContent = line;
@@ -125,32 +127,26 @@ function rowDetails(title, location, lines) {
 }
 function show(t, head = '', signal = null, berth = null) {
   selected = { t, head, signal, berth };
-  dialog.querySelector('.watch-action')?.remove();
-  const code = (berth && state.values[berth.id]) || head;
-  if (!signal && !berth && !head)
-    dialog.querySelector('button').after(
-      watchAction('Watch', () => {
-        dialog.close();
-        monitor.watch(t.id);
-      }),
-    );
-  else if (!signal && /^[0-9][A-Z][0-9]{2}$|^[A-Z][0-9]{3}$/.test(code)) {
-    const key = berth?.id || t.berths.find((b) => state.values[b.id] === code)?.id;
-    const service = key && state.services[key.slice(0, 2) + '/' + code];
-    if (key)
-      dialog.querySelector('button').after(
-        watchAction('Follow', () => {
-          dialog.close();
-          monitor.follow(key, code, service);
-        }),
-      );
-  }
   details();
   if (!dialog.open) dialog.showModal();
 }
+// A berth can clear or change occupant while the card is open.
+function followTarget() {
+  if (!selected || selected.signal) return;
+  const {t, berth, head} = selected;
+  const key = berth?.id || (head && t.berths.find(b => state.values[b.id] === head)?.id);
+  const code = key && state.values[key];
+  if (isTrainCode(code)) return {key, code, service: state.services[key.slice(0, 2) + '/' + code]};
+}
 function details() {
   if (!selected || !state) return;
-  let { t, head, signal } = selected;
+  const { t, head, signal, berth } = selected;
+  const train = Boolean(followTarget());
+  const follow = $('#detail-follow');
+  if (!train && document.activeElement === follow) $('#detail-close').focus({preventScroll:true});
+  follow.hidden = !train;
+  $('#detail-watch').hidden = Boolean(head || signal || berth);
+  $('#detail-title').classList.toggle('traincode', train || (!signal && isTrainCode(head)));
   const fresh = (b) => recorded || state.areaStatus?.[b.id.slice(0, 2)] === 'Live';
   if (signal) {
     const aspect = fresh(signal) ? state.values[signal.bit] : null;
@@ -168,16 +164,17 @@ function details() {
     const b = selected.berth,
       index = physical.get(b.id),
       row = regionalRows(layout, state, !recorded)[index];
+    const description = row[2] ? row[4] : 'No description reported';
     const moves = t.steps.filter(([a, z]) => a === b.id || z === b.id);
     rowDetails(row[2] || b.id, t.name, [
       tables.markerInfo[index][3],
       'Berth ' + b.id + (b.lines?.length ? ' · Line code ' + b.lines.join('/') : ''),
-      row[2] ? row[4] : 'No description reported',
+      train ? '' : description,
       row[2] ? row[5] : '',
       b.bit ? '' : 'Signal indication unavailable',
       !fresh(b) ? 'Last known position' : '',
       ...moves.map(([a, z, dir]) => (dir === 'up' ? 'Up' : 'Down') + ' · ' + a + ' → ' + z),
-    ]);
+    ], train ? description : '');
     return;
   }
   const rows = regionalRows({ ...layout, tracks: [t] }, state, !recorded).slice(0, slots);
@@ -187,13 +184,14 @@ function details() {
       head,
       t.name,
       row
-        ? [row[4], row[5], row[1] === 3 ? 'Last known position' : '']
+        ? [row[5], row[1] === 3 ? 'Last known position' : '']
         : ['No longer reported at this location'],
+      row?.[4],
     );
     return;
   }
   const items = t.berths.filter(
-    (b) => state.values[b.id] && /^[0-9][A-Z][0-9]{2}$|^[A-Z][0-9]{3}$/.test(state.values[b.id]),
+    (b) => isTrainCode(state.values[b.id]),
   );
   rowDetails(t.name, 'Reporting location', [
     items.length ? 'Occupied berths' : 'No train currently reported',
@@ -211,7 +209,18 @@ function details() {
     ),
   ]);
 }
-dialog.querySelector('button').onclick = () => dialog.close();
+$('#detail-close').onclick = () => dialog.close();
+$('#detail-watch').onclick = () => {
+  const station = selected.t.id;
+  dialog.close();
+  monitor.watch(station);
+};
+$('#detail-follow').onclick = () => {
+  const train = followTarget();
+  if (!train) return;
+  dialog.close();
+  monitor.follow(train.key, train.code, train.service);
+};
 dialog.onclose = () => (selected = null);
 dialog.onclick = (e) => {
   if (e.target === dialog) {
