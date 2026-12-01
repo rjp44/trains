@@ -5,8 +5,9 @@
 
 namespace {
 transport::Directory snapshot;
-unsigned revision{}, requests{}, polls{};
-std::string command;
+transport::DirectoryStatus status{};
+unsigned requests{}, polls{}, listingsRead{};
+std::string command, notice;
 lv_obj_t *findLabel(lv_obj_t *p, const char *text) {
     if (lv_obj_check_type(p, &lv_label_class) && !strcmp(lv_label_get_text(p), text)) return p;
     for (unsigned i = 0; i < lv_obj_get_child_count(p); ++i)
@@ -22,8 +23,9 @@ lv_obj_t *button(lv_obj_t *page, const char *caption) {
 }
 }
 namespace transport {
-Directory directory() { return snapshot; }
-unsigned directoryRevision() { return revision; }
+Directory directory() { ++listingsRead; return snapshot; }
+DirectoryStatus directoryStatus() { return ::status; }
+std::string directoryMessage() { return notice; }
 void requestDirectoryCheck() { ++requests; }
 void pollDirectoryCheck() { ++polls; }
 const char *activeApp() { return "lakes"; }
@@ -51,11 +53,11 @@ int main() {
     hemel.id = "hemel";
     hemel.name = "Hemel rail monitor";
     snapshot.apps.insert(snapshot.apps.begin(), hemel);
-    ++revision;
+    ++status.listingsRevision;
     transport::pollApps();
     assert(lv_dropdown_get_option_count(picker) == 1); // Catalogue-only app.
     snapshot.apps.front().installed = 9005;
-    ++revision;
+    ++status.listingsRevision;
     transport::pollApps();
     assert(!strcmp(lv_dropdown_get_options(picker), "Hemel rail monitor\nLakes"));
     assert(lv_dropdown_get_selected(picker) == 1 && !lv_obj_has_state(picker, LV_STATE_DISABLED));
@@ -65,12 +67,11 @@ int main() {
     lv_obj_send_event(picker, LV_EVENT_VALUE_CHANGED, nullptr);
     assert(command == "open hemel" && lv_dropdown_get_selected(picker) == 1);
     command.clear();
-    snapshot.busy = true;
-    ++revision;
+    status.busy = true;
     transport::pollApps();
     assert(lv_obj_has_state(picker, LV_STATE_DISABLED));
     lv_obj_delete(appTab);
-    snapshot.busy = false;
+    status.busy = false;
     snapshot.apps = {lakes};
     transport::appsPage(page);
     assert(requests == 1 && findLabel(page, "Lakes (open)") && command.empty());
@@ -81,13 +82,50 @@ int main() {
     app.minCore = 9007;
     app.fits = true;
     snapshot.updateCore = 9007;
-    ++revision;
+    ++status.listingsRevision;
     transport::pollApps();
     assert(!lv_obj_has_state(button(page, "Update firmware to v0.9.7"), LV_STATE_DISABLED));
     assert(lv_obj_has_state(button(page, "Update"), LV_STATE_DISABLED));
     assert(findLabel(page, "Upgrade core first (requires v0.9.7)."));
     assert(!lv_obj_has_state(button(page, "Delete..."), LV_STATE_DISABLED));
 
+    // A real transfer rechecks the catalogue, reports each 10%, then verifies the image.
+    auto firmware = button(page, "Update firmware to v0.9.7");
+    auto refresh = button(page, "Refresh");
+    auto remove = button(page, "Delete...");
+    auto incompatible = button(page, "Update");
+    unsigned deleted = 0;
+    lv_obj_add_event_cb(firmware, [](lv_event_t *e) {
+        ++*static_cast<unsigned *>(lv_event_get_user_data(e));
+    }, LV_EVENT_DELETE, &deleted);
+    lv_obj_send_event(firmware, LV_EVENT_CLICKED, nullptr);
+    assert(command == "install core");
+    const auto reads = listingsRead;
+    status.busy = true;
+    auto checkpoint = [&](const std::string &message) {
+        notice = message;
+        ++status.messageRevision;
+        transport::pollApps();
+        assert(deleted == 0 && listingsRead == reads && findLabel(page, message.c_str()));
+        for (auto b : {firmware, refresh, remove})
+            assert(lv_obj_has_state(b, LV_STATE_DISABLED) == status.busy);
+        assert(lv_obj_has_state(incompatible, LV_STATE_DISABLED));
+        assert(!lv_obj_has_state(button(page, "Directory"), LV_STATE_DISABLED));
+    };
+    checkpoint("Checking public directory...");
+    checkpoint("Signed catalogue verified");
+    for (unsigned percent = 10; percent <= 100; percent += 10)
+        checkpoint("Downloading core " + std::to_string(percent) + "%");
+    checkpoint("Verified. Screen will turn off briefly while installing.");
+    lv_obj_send_event(refresh, LV_EVENT_CLICKED, nullptr);
+    assert(command == "install core");
+    checkpoint("Flash write failed");
+    status.busy = false;
+    transport::pollApps();
+    assert(!deleted && listingsRead == reads && findLabel(page, "Flash write failed"));
+    assert(!lv_obj_has_state(firmware, LV_STATE_DISABLED) && !lv_obj_has_state(refresh, LV_STATE_DISABLED));
+    assert(lv_obj_has_state(incompatible, LV_STATE_DISABLED));
+    command.clear();
     snapshot.apps.front().installed = 0;
     lv_obj_send_event(button(page, "Directory"), LV_EVENT_CLICKED, nullptr);
     transport::pollApps();
@@ -99,7 +137,7 @@ int main() {
     app.minCore = 9006;
     app.compatible = true;
     snapshot.updateCore = 0;
-    ++revision;
+    ++status.listingsRevision;
     transport::pollApps();
     assert(!findLabel(page, "Upgrade core first (requires v0.9.7)."));
     assert(!lv_obj_has_state(button(page, "Update"), LV_STATE_DISABLED));
@@ -108,7 +146,7 @@ int main() {
     snapshot.apps.push_back(hemel);
     snapshot.apps.back().installed = 9005;
     lv_obj_send_event(button(page, "Installed"), LV_EVENT_CLICKED, nullptr);
-    ++revision;
+    ++status.listingsRevision;
     transport::pollApps();
     lv_obj_send_event(button(page, "Open"), LV_EVENT_CLICKED, nullptr);
     assert(command == "open hemel");

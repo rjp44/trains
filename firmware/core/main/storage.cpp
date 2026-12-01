@@ -40,19 +40,20 @@ bool usable;
 AppInfo mounted;
 std::map<uint16_t, AppInfo> stored;
 std::vector<Listing> catalog;
+std::vector<uint8_t> catalogSignature;
 std::mutex guard;
 std::atomic<bool> busy{false};
 // UI thread owns the request and retry deadline. Workers publish the last successful check.
 bool checkWanted = false;
 int64_t nextCheck = 0;
 int64_t lastVerified = -1; // protected by guard
-unsigned revision = 1;
+unsigned listingsRevision = 1, messageRevision = 1;
 std::string message = "The directory will update when Wi-Fi and network time are ready.";
 void note(std::string text) {
     ESP_LOGI("updates", "%s", text.c_str());
     std::lock_guard<std::mutex> l(guard);
     message = std::move(text);
-    ++revision;
+    ++messageRevision;
 }
 bool save(const Library &next) {
     auto data = next.encode();
@@ -60,7 +61,7 @@ bool save(const Library &next) {
         nvs_commit(handle) != ESP_OK)
         return false;
     state = next;
-    ++revision;
+    ++listingsRevision;
     return true;
 }
 const esp_partition_t *bank(Extent e) {
@@ -223,9 +224,12 @@ bool check() {
     }
     {
         std::lock_guard<std::mutex> lock(guard);
-        catalog = std::move(verified);
+        if (signature != catalogSignature) {
+            catalog = std::move(verified);
+            catalogSignature = std::move(signature);
+            ++listingsRevision;
+        }
         lastVerified = esp_timer_get_time();
-        ++revision;
     }
     note("Signed catalogue verified");
     return true;
@@ -242,7 +246,7 @@ bool install(const std::string &id) {
             std::find_if(catalog.begin(), catalog.end(), [&](const Listing &e) { return e.id == id; });
         if (it == catalog.end()) {
             message = "App unavailable in this directory";
-            ++revision;
+            ++messageRevision;
             return false;
         }
         r = *it;
@@ -375,7 +379,7 @@ bool install(const std::string &id) {
             std::lock_guard<std::mutex> l(guard);
             if (!save(next)) {
                 message = "Could not save app library";
-                ++revision;
+                ++messageRevision;
                 return false;
             }
             stored[slot.start] = manifest;
@@ -396,10 +400,6 @@ void job(void *arg) {
             install(*op);
     }
     busy = false;
-    {
-        std::lock_guard<std::mutex> l(guard);
-        ++revision;
-    }
     vTaskDelete(nullptr);
 }
 bool readFile(Extent e, AppInfo &info) {
@@ -590,13 +590,17 @@ void action(const char *raw) {
             } else
                 message = "Could not delete app";
         }
-        ++revision;
+        ++messageRevision;
     }
     busy = false;
 }
-unsigned directoryRevision() {
+DirectoryStatus directoryStatus() {
     std::lock_guard<std::mutex> l(guard);
-    return revision;
+    return {listingsRevision, messageRevision, busy.load()};
+}
+std::string directoryMessage() {
+    std::lock_guard<std::mutex> l(guard);
+    return message;
 }
 void requestDirectoryCheck() {
     checkWanted = true;
@@ -621,8 +625,6 @@ Directory directory() {
     Directory d;
     d.free = state.freeBytes();
     d.capacity = bankCount * bankSectors * sectorBytes;
-    d.message = message;
-    d.busy = busy;
     std::map<std::string, Listing> all;
     for (auto r : catalog) {
         if (r.id == "core") {

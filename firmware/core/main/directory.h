@@ -9,11 +9,14 @@ struct Listing {
 };
 struct Directory {
     std::vector<Listing> apps;
-    std::string message;
     unsigned free{}, capacity{}, updateCore{};
+};
+struct DirectoryStatus {
+    unsigned listingsRevision{}, messageRevision{};
     bool busy{};
 };
-unsigned directoryRevision();
+DirectoryStatus directoryStatus();
+std::string directoryMessage();
 void requestDirectoryCheck();
 void pollDirectoryCheck();
 Directory directory();

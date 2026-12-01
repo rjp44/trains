@@ -7,13 +7,15 @@
 
 namespace transport {
 namespace {
-lv_obj_t *body, *rows, *search, *keyboard, *storageLabel, *notice, *installedTab, *directoryTab;
+lv_obj_t *body, *rows, *search, *keyboard, *storageLabel, *notice, *installedTab, *directoryTab, *refresh;
+std::vector<lv_obj_t *> idleButtons;
 bool installedOnly = true, dirty = false;
-unsigned page = 0, lastRevision = 0;
+unsigned page = 0;
+DirectoryStatus shown{}, selectorStatus{};
 std::string deleting;
 lv_obj_t *selector, *switchNotice;
 std::vector<std::string> selectorIds;
-unsigned selectorRevision, currentIndex;
+unsigned currentIndex;
 constexpr unsigned pageSize = 5;
 std::string sizeText(unsigned bytes) {
     char b[40];
@@ -45,6 +47,7 @@ std::string folded(std::string s) {
     return s;
 }
 void clicked(lv_event_t *e) {
+    if (lv_obj_has_state(lv_event_get_current_target_obj(e), LV_STATE_DISABLED)) return;
     auto &cmd = *static_cast<std::string *>(lv_event_get_user_data(e));
     if (cmd == "installed" || cmd == "directory") {
         installedOnly = cmd == "installed";
@@ -60,6 +63,7 @@ void clicked(lv_event_t *e) {
         deleting.clear();
     else {
         action(cmd.c_str());
+        if (deleting.empty()) return;
         deleting.clear();
     }
     dirty = true;
@@ -75,24 +79,25 @@ lv_obj_t *button(lv_obj_t *parent, const char *caption, std::string cmd, bool en
     lv_obj_add_event_cb(
         b, [](lv_event_t *e) { delete static_cast<std::string *>(lv_event_get_user_data(e)); },
         LV_EVENT_DELETE, data);
-    if (!enabled) {
-        lv_obj_add_state(b, LV_STATE_DISABLED);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0xd2d6d5), LV_STATE_DISABLED);
-        lv_obj_set_style_text_color(l, lv_color_hex(0x535b59), 0);
-        lv_obj_set_style_shadow_width(b, 0, LV_STATE_DISABLED);
-    }
+    lv_obj_set_style_bg_color(b, lv_color_hex(0xd2d6d5), LV_STATE_DISABLED);
+    lv_obj_set_style_text_color(b, lv_color_hex(0x535b59), LV_STATE_DISABLED);
+    lv_obj_set_style_shadow_width(b, 0, LV_STATE_DISABLED);
+    if (!enabled) lv_obj_add_state(b, LV_STATE_DISABLED);
     return b;
 }
-void render() {
+void idleButton(lv_obj_t *parent, const std::string &caption, const std::string &cmd) {
+    idleButtons.push_back(button(parent, caption.c_str(), cmd));
+}
+void renderRows() {
     auto d = directory();
     auto space = sizeText(d.free) + " free of " + sizeText(d.capacity) + " app storage";
     lv_label_set_text(storageLabel, space.c_str());
-    lv_label_set_text(notice, d.message.c_str());
     lv_obj_set_state(installedTab, LV_STATE_CHECKED, installedOnly);
     lv_obj_set_state(directoryTab, LV_STATE_CHECKED, !installedOnly);
+    idleButtons = {refresh};
     lv_obj_clean(rows);
     if (d.updateCore)
-        button(rows, ("Update firmware to " + versionLabel(d.updateCore)).c_str(), "install core", !d.busy);
+        idleButton(rows, "Update firmware to " + versionLabel(d.updateCore), "install core");
     auto query = folded(lv_textarea_get_text(search));
     std::vector<const Listing *> matches;
     for (const auto &a : d.apps) {
@@ -132,13 +137,13 @@ void render() {
             label(card, "Delete " + a.name + " from this tablet?" +
                             (a.id == activeApp() ? " The tablet will restart in Settings." : ""));
             auto controls = group(card, LV_FLEX_FLOW_ROW_WRAP);
-            button(controls, "Delete", "delete " + a.id, !d.busy);
+            idleButton(controls, "Delete", "delete " + a.id);
             button(controls, "Cancel", "cancel");
             continue;
         }
         auto controls = group(card, LV_FLEX_FLOW_ROW_WRAP);
         if (a.installed && a.id != activeApp())
-            button(controls, "Open", "open " + a.id, !d.busy);
+            idleButton(controls, "Open", "open " + a.id);
         if (a.version > a.installed) {
             if (a.minCore > TRANSPORT_VERSION) {
                 button(controls, a.installed ? "Update" : "Download", "install " + a.id, false);
@@ -148,10 +153,10 @@ void render() {
             else if (!a.fits)
                 label(card, "Insufficient space for this download.");
             else
-                button(controls, a.installed ? "Update" : "Download", "install " + a.id, !d.busy);
+                idleButton(controls, a.installed ? "Update" : "Download", "install " + a.id);
         }
         if (a.installed)
-            button(controls, "Delete...", "confirm " + a.id, !d.busy);
+            idleButton(controls, "Delete...", "confirm " + a.id);
     }
     if (pages > 1) {
         label(rows, "Page " + std::to_string(page + 1) + " of " + std::to_string(pages) + " (" +
@@ -160,6 +165,17 @@ void render() {
         button(nav, "Previous", "previous", page > 0);
         button(nav, "Next", "next", page + 1 < pages);
     }
+}
+void updateDownloads(DirectoryStatus current) {
+    const bool rebuild = dirty || current.listingsRevision != shown.listingsRevision;
+    if (rebuild) renderRows();
+    if (rebuild || current.busy != shown.busy) {
+        for (auto *b : idleButtons) lv_obj_set_state(b, LV_STATE_DISABLED, current.busy);
+    }
+    if (dirty || current.messageRevision != shown.messageRevision)
+        lv_label_set_text(notice, directoryMessage().c_str());
+    shown = current;
+    dirty = false;
 }
 void refreshSelector() {
     const auto d = directory();
@@ -187,7 +203,6 @@ void refreshSelector() {
         selectorIds = std::move(ids);
     }
     lv_dropdown_set_selected(selector, currentIndex);
-    lv_obj_set_state(selector, LV_STATE_DISABLED, d.busy || selectorIds.size() < 2);
 }
 } // namespace
 void appSelector(lv_obj_t *parent) {
@@ -206,27 +221,27 @@ void appSelector(lv_obj_t *parent) {
         lv_dropdown_set_selected(selector, currentIndex);
         const auto cmd = "open " + selectorIds[index];
         action(cmd.c_str()); // A successful switch restarts into the selected app.
-        const auto d = directory();
-        lv_label_set_text(switchNotice, d.busy ? "Downloads are busy. Try again shortly." : d.message.c_str());
-        lv_obj_set_flag(switchNotice, LV_OBJ_FLAG_HIDDEN, !d.busy && d.message.empty());
+        auto message = directoryStatus().busy ? "Downloads are busy. Try again shortly." : directoryMessage();
+        lv_label_set_text(switchNotice, message.c_str());
+        lv_obj_set_flag(switchNotice, LV_OBJ_FLAG_HIDDEN, message.empty());
     }, LV_EVENT_VALUE_CHANGED, nullptr);
-    selectorRevision = directoryRevision();
+    selectorStatus = directoryStatus();
     refreshSelector();
+    lv_obj_set_state(selector, LV_STATE_DISABLED, selectorStatus.busy || selectorIds.size() < 2);
 }
 void appsPage(lv_obj_t *parent) {
     body = parent;
     page = 0;
     deleting.clear();
-    lastRevision = 0;
     dirty = true;
     installedOnly = true;
     requestDirectoryCheck();
-    lv_obj_add_event_cb(body, [](lv_event_t *) { body = nullptr; }, LV_EVENT_DELETE, nullptr);
+    lv_obj_add_event_cb(body, [](lv_event_t *) { body = nullptr; idleButtons.clear(); }, LV_EVENT_DELETE, nullptr);
     storageLabel = label(parent, "");
     auto tabs = group(parent, LV_FLEX_FLOW_ROW_WRAP);
     installedTab = button(tabs, "Installed", "installed");
     directoryTab = button(tabs, "Directory", "directory");
-    button(tabs, "Refresh", "check");
+    refresh = button(tabs, "Refresh", "check");
     search = lv_textarea_create(parent);
     lv_obj_set_width(search, lv_pct(100));
     lv_textarea_set_one_line(search, true);
@@ -251,22 +266,20 @@ void appsPage(lv_obj_t *parent) {
     lv_obj_add_event_cb(keyboard, hide, LV_EVENT_CANCEL, nullptr);
     notice = label(parent, "");
     rows = group(parent, LV_FLEX_FLOW_COLUMN);
-    render();
+    updateDownloads(directoryStatus());
 }
 void pollApps() {
     pollDirectoryCheck();
     if (!body && !selector) return;
-    auto rev = directoryRevision();
-    if (selector && rev != selectorRevision) {
-        selectorRevision = rev;
-        refreshSelector();
+    const auto current = directoryStatus();
+    if (selector) {
+        const bool changed = current.listingsRevision != selectorStatus.listingsRevision;
+        if (changed) refreshSelector();
+        if (changed || current.busy != selectorStatus.busy)
+            lv_obj_set_state(selector, LV_STATE_DISABLED, current.busy || selectorIds.size() < 2);
+        selectorStatus = current;
     }
-    if (!body) return;
-    if (dirty || rev != lastRevision) {
-        dirty = false;
-        lastRevision = rev;
-        render();
-    }
+    if (body) updateDownloads(current);
 }
 void aboutPage(lv_obj_t *parent) {
     label(parent, installedVersions());
