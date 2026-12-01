@@ -48,8 +48,9 @@ void selectWatch(int n) {
     if(n<0 && continuousZoom()) {auto &v=activeCorridor(); arrangeHeaders(v); panTo(v.pan,true);}
     invalidate();
 }
-void watchLocation(const char *name) {
-    for(size_t i=0;i<watchStations.size();++i) if(!strcmp(watchStations[i].name,name)){selectWatch(i);return;}
+int stationNamed(const char *name) {
+    for(size_t i=0;i<watchStations.size();++i) if(!strcmp(watchStations[i].name,name)) return i;
+    return -1;
 }
 void focusTrain(int index) {
     if(lastFocus==index) return;
@@ -112,9 +113,10 @@ void updateWatch(uint32_t wall) {
     }
     if(watchMarker!=next){watchMarker=next;invalidate();}
 }
-constexpr Rect promptBox{338,189,348,95};
+constexpr Rect promptBox{(panelWidth-560)/2,189,560,95};
 Rect watchBounds() {
-    Rect box{288,491,448,72};
+    constexpr int width = 448;
+    Rect box{regionalLayout() ? (panelWidth-width)/2 : panelWidth-width-4,491,width,72};
     if (!tracked.present) return box;
     for (const auto &marker : scene->markers) {
         if (marker.id != tracked.index) continue;
@@ -144,16 +146,18 @@ void drawWatch(lv_layer_t *layer) {
         box(layer,b.x,b.y,b.w,b.h,Board,HemelEdge,5);
         text(layer,b.x+12,b.y+23,b.w-64,watchStations[promptStation].name,16,Text,false);
         text(layer,b.x+b.w-40,b.y+23,32,"X",14,Text);
-        text(layer,b.x+10,b.y+64,100,"Watch",16,Text);
+        const auto &s = watchStations[promptStation];
+        auto action = promptStation == watching ? "Unwatch " + std::string(s.name) : "Watch";
+        text(layer,b.x+10,b.y+64,360,action.c_str(),16,Text);
         if(!strcmp(watchStations[promptStation].id,"HML") || !strcmp(watchStations[promptStation].id,"WFJ"))
-            text(layer,b.x+152,b.y+64,132,"Zoom here",14,Text);
+            text(layer,b.x+385,b.y+64,160,"Zoom here",14,Text);
     }
 }
 bool watchTap(int x,int y) {
     if(promptStation>=0) {
         int n=promptStation;promptStation=-1;
         if(promptBox.contains(x,y) && y>promptBox.y+43){
-            if(x<promptBox.x+140) selectWatch(n);
+            if(x<promptBox.x+380) selectWatch(n == watching ? -1 : n);
             else {
                 auto id=watchStations[n].id;
                 if(!strcmp(id,"HML") || !strcmp(id,"WFJ")) {

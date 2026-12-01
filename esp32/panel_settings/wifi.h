@@ -18,6 +18,7 @@ void wifi_start(void (*onFirstConnection)());
 void public_feed_start();
 void wifi_save(std::string_view command);
 uint32_t wifi_link_state();
+bool wifi_needs_setup();
 WifiStatus wifi_status();
 unsigned wifi_revision();
 bool wifi_scan();

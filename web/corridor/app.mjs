@@ -145,7 +145,9 @@ function details() {
   const follow = $('#detail-follow');
   if (!train && document.activeElement === follow) $('#detail-close').focus({preventScroll:true});
   follow.hidden = !train;
-  $('#detail-watch').hidden = Boolean(head || signal || berth);
+  const watch = $('#detail-watch');
+  watch.hidden = Boolean(head || signal || berth);
+  watch.textContent = t.id === monitor.configuredStation ? 'Unwatch ' + t.name : 'Watch';
   $('#detail-title').classList.toggle('traincode', train || (!signal && isTrainCode(head)));
   const fresh = (b) => recorded || state.areaStatus?.[b.id.slice(0, 2)] === 'Live';
   if (signal) {
@@ -213,7 +215,7 @@ $('#detail-close').onclick = () => dialog.close();
 $('#detail-watch').onclick = () => {
   const station = selected.t.id;
   dialog.close();
-  monitor.watch(station);
+  monitor.watch(station === monitor.configuredStation ? '' : station);
 };
 $('#detail-follow').onclick = () => {
   const train = followTarget();

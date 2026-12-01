@@ -1,5 +1,6 @@
 // Exercise the real touchscreen widgets without storing or transmitting any credentials.
 #include "settings_ui.h"
+#include "../../firmware/core/main/watch-picker.h"
 #include "preferences.h"
 #include "wifi.h"
 #include <cassert>
@@ -14,6 +15,7 @@ panel::Sound mode = panel::Sound::All;
 unsigned light = 100, gain = 100, saves = 0;
 bool closed;
 unsigned scans;
+uint32_t link = 1;
 lv_obj_t *find(lv_obj_t *parent, const lv_obj_class_t *type, const char *name = nullptr) {
     if (lv_obj_check_type(parent, type) && (!name || !strcmp(lv_label_get_text(parent), name)))
         return parent;
@@ -110,6 +112,7 @@ void exercise(int width, int height) {
     assert(closed && !panel::settingsOpen());
 }
 } // namespace
+uint32_t wifi_link_state() { return link; }
 WifiStatus wifi_status() { return networks; }
 unsigned wifi_revision() { return networks.revision; }
 bool wifi_scan() { ++scans; return true; }
@@ -150,4 +153,33 @@ int main() {
     exercise(1024, 600);
     exercise(600, 1024);
     assert(saves == 10);
+    auto options = lv_obj_create(lv_screen_active());
+    static int selected = -1;
+    transport::watchPicker(options, "Off\nHemel Hempstead\nWatford Junction", 1, [](lv_event_t *event) {
+        selected = lv_dropdown_get_selected(lv_event_get_target_obj(event));
+    });
+    auto caption = find(options, &lv_label_class, "Unwatch Hemel Hempstead");
+    assert(caption && selected == -1);
+    auto unwatch = lv_obj_get_parent(caption);
+    auto list = find(options, &lv_dropdown_class);
+    lv_obj_send_event(unwatch, LV_EVENT_CLICKED, nullptr);
+    assert(selected == 0 && lv_dropdown_get_selected(list) == 0 && lv_obj_has_flag(unwatch, LV_OBJ_FLAG_HIDDEN));
+    lv_dropdown_set_selected(list, 2);
+    lv_obj_send_event(list, LV_EVENT_VALUE_CHANGED, nullptr);
+    assert(selected == 2 && !lv_obj_has_flag(unwatch, LV_OBJ_FLAG_HIDDEN));
+    assert(find(options, &lv_label_class, "Unwatch Watford Junction"));
+    lv_obj_delete(options);
+    link = 0;
+    panel::openSettings(nullptr, "Stopping trains only");
+    assert(named("Hidden network") && !named("View"));
+    tap("Done");
+    panel::setAppPage(nullptr);
+    panel::setAppsPage([](lv_obj_t *parent) { panel::optionRow(parent, "Installed apps"); });
+    panel::openSettings(nullptr, "Stopping trains only");
+    assert(named("Hidden network"));
+    link = 1;
+    ++networks.revision;
+    panel::pollSettings();
+    assert(named("Installed apps"));
+    tap("Done");
 }

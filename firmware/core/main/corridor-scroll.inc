@@ -72,8 +72,9 @@ void drawCorridorLegend(lv_layer_t *layer) {
         if (label.from<=left && left<label.to)
             text(layer,3,label.y,v.legendWidth-6,label.name,12,Text);
     if(v.camera && !directionalLayout()) {
-        text(layer,3,542,v.legendWidth-6,"< London Euston",10,Muted);
-        text(layer,3,557,v.legendWidth-6,"Milton Keynes >",10,Muted);
+        constexpr int directionWidth = 108;
+        text(layer,button(0).w+8,panelHeight-13,directionWidth,"< London Euston",10,Muted);
+        text(layer,panelWidth-directionWidth-4,panelHeight-13,directionWidth,"Milton Keynes >",10,Muted);
     }
 }
 void drawScrollBar(lv_layer_t *layer) {

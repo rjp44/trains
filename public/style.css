@@ -792,3 +792,5 @@ button:disabled {
 .settings-content .mobile-install {display:block;color:inherit;}
 .transport-caption .source-status {flex-wrap:wrap;justify-content:center;}
 @media(max-width:550px) {.transport-caption .source-status time {display:none;}}
+
+#drawing .transport-watch-card { left:auto; right:4px; transform:none; }

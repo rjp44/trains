@@ -8,8 +8,15 @@ export function watchPanel(app, stations, fallback, host, change) {
   select.append(new Option('Off', ''), ...stations.map((s) => new Option(s.name, s.id)));
   const saved = readSetting(key, fallback);
   select.value = saved === '' || stations.some((s) => s.id === saved) ? saved : fallback;
+  const unwatch = watchAction('', () => watch(''));
+  function updateUnwatch() {
+    unwatch.hidden = !select.value;
+    unwatch.textContent = select.value ? 'Unwatch ' + select.selectedOptions[0].text : '';
+  }
+  updateUnwatch();
   function watch(id) {
     select.value = id;
+    updateUnwatch();
     saveSetting(key, id);
     change();
   }
@@ -65,7 +72,7 @@ export function watchPanel(app, stations, fallback, host, change) {
     },
     watch,
     show,
-    group: settingGroup('Watch station', select),
+    group: settingGroup('Watch station', select, unwatch),
   };
 }
 
@@ -78,7 +85,7 @@ export function watchAction(caption, action) {
   return b;
 }
 
-export function stationPrompt(name, watch, zoom) {
+export function stationPrompt(name, watching, watch, zoom) {
   const dialog = document.createElement('dialog'),
     title = document.createElement('strong');
   dialog.className = 'station-prompt';
@@ -87,7 +94,7 @@ export function stationPrompt(name, watch, zoom) {
     dialog.close();
     fn?.();
   };
-  dialog.append(title, watchAction('Watch', run(watch)));
+  dialog.append(title, watchAction(watching ? 'Unwatch ' + name : 'Watch', run(watch)));
   if (zoom) dialog.append(watchAction('Zoom here', run(zoom)));
   dialog.append(watchAction('Close', run()));
   dialog.onclose = () => dialog.remove();

@@ -7,4 +7,5 @@ for (const name of ['rail.mjs', 'live.mjs', 'abbey.mjs'])
   await copyFile(new URL(name, import.meta.url), new URL(name, dist));
 const { buildPublicSite } = await import('./tools/release/public.mjs');
 const { fileURLToPath } = await import('node:url');
+await cp(new URL('./releases/commissioning/', import.meta.url), new URL('commissioning/', dist), { recursive:true });
 buildPublicSite(fileURLToPath(new URL('./releases/', import.meta.url)), fileURLToPath(dist));

@@ -61,11 +61,13 @@ void watchCard(const Vehicle *v,uint32_t now) {
         } else if(v) hits.push_back({{x,y,w,78},Marker,int(v-active().vehicles.data())});
     }
     if(promptPlace>=0) {
-        int x=(W-322)/2,y=(H-94)/2;
-        rect(x,y,322,94,edge);rect(x+1,y+1,320,92,paper);
-        text(x+12,y+8,places[promptPlace].name,ink,275);
-        text(x+12,y+53,"Watch",ink);text(x+232,y+53,"Close",muted);
-        hits.push_back({{x,y+42,140,50},WatchStation,promptPlace});
-        hits.push_back({{x+180,y+42,142,50},Close,-1});
+        const int w=std::min(W-24,520), x=(W-w)/2,y=(H-94)/2;
+        rect(x,y,w,94,edge);rect(x+1,y+1,w-2,92,paper);
+        text(x+12,y+8,places[promptPlace].name,ink,w-24);
+        const bool watched = watchedPlace == promptPlace;
+        text(x+12,y+53,watched ? "Unwatch "+std::string(places[promptPlace].name) : "Watch",ink,w-110);
+        text(x+w-84,y+53,"Close",muted);
+        hits.push_back({{x,y+42,w-96,50},WatchStation,watched ? -1 : promptPlace});
+        hits.push_back({{x+w-96,y+42,96,50},Close,-1});
     }
 }

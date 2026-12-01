@@ -1,12 +1,12 @@
 # Transport Display on the CrowPanel
 
-The production target is the Elecrow CrowPanel Advanced 10.1-inch, PCB V1.2, with a revision 1.x ESP32-P4, 16 MiB flash and 1024 × 600 display. One ESP-IDF application handles the launcher, hardware, Wi-Fi, OTA, and both native renderers. The first launch on an empty device opens Settings. [Public app directory](https://transport.pickering.org/apps/)
+The production target is the Elecrow CrowPanel Advanced 10.1-inch, PCB V1.2, with a revision 1.x ESP32-P4, 16 MiB flash and 1024 × 600 display. One ESP-IDF application handles the launcher, hardware, Wi-Fi, OTA, and both native renderers. A new tablet opens Wi-Fi setup, then the app downloader. [Public app directory](https://transport.pickering.org/apps/)
 
 ## Using the tablet
 
-The gear at the top left opens **App**. In core 0.9.19, **Current app** shows the running app by name. Choose another installed app to open it, including while offline. The controls for the current map appear underneath. From core 0.9.6 the tabs are **App**, **Downloads**, **Sound**, **Display**, **Wi-Fi** and **About**. A tablet with no app installed opens on Downloads.
+The gear opens **Wi-Fi** while disconnected and **App** when connected. In core 0.9.19, **Current app** shows the running app by name. Choose another installed app to open it, including while offline. The controls for the current map appear underneath. From core 0.9.6 the tabs are **App**, **Downloads**, **Sound**, **Display**, **Wi-Fi** and **About**. With no app installed, a connected tablet opens on Downloads.
 
-- **Hemel** offers the 15-mile sector, Hemel Hempstead and Watford Junction views, live data and three recordings. On Hemel and both regional WCML maps, pinch around a station to change track spacing and drag with one finger to pan. Nearby station names stagger when needed. Optional junction and approach names hide across the view when space runs short. **Settings → App** offers named views and track-spacing controls. The tablet remembers spacing for each app and view.
+- **Hemel** offers the 15-mile sector, Hemel Hempstead and Watford Junction views, live data and three recordings. On Hemel and both regional WCML maps, pinch around a station to change track spacing and drag with one finger to pan. Nearby station names stagger when needed. Optional junction and approach names hide across the view when space runs short. **Settings → App** offers named views and track-spacing controls. The tablet remembers spacing for each app and view. Across all maps, tap a watched station or open **Settings → App** and choose **Unwatch** followed by the station name to stop its alerts.
 - **Lakes** groups route filters, orientation, zoom, fit and live/replay controls on its tab. Pinch to zoom around the midpoint of your fingers and drag with one finger to pan. The app tabs also provide named views and zoom buttons for single-touch panels. Tap a vehicle for its journey card, tap a numbered chevron for intermediate stops or tap outside to dismiss. Buses follow their routes and space themselves along busy roads. From core 0.9.7 and Lakes 0.9.6, trains and buses both show their roofs near north or south, their sides near east or west, and a three-quarter view on the diagonals. Bus headlights illuminate the road in dark mode. From Lakes 0.9.7, the yellow cab shows the direction of train travel in both themes.
 
 1. Connect in **Settings → Wi-Fi**, then open **Downloads**. It checks the signed catalogue in the background. **Refresh** checks again on demand. Choose **Directory** to browse and search all apps or stay on **Installed** to see updates for your apps.
@@ -40,20 +40,13 @@ Commit the source, signed records and content-addressed files in `releases/`. Th
 
 ## Commissioning and recovery
 
-Identify the board, flash size, silicon revision and security state with esptool before the first USB flash. Back up and verify the original flash privately. For the supported 16 MiB unsecured board, set `PORT` to its programming port, run the following with esptool 5.x, and store the backup under a new name.
+For new tablets, download the [signed USB commissioning kit for core 0.9.21](https://transport.pickering.org/commissioning/crowpanel-usb-0.9.21.zip). It contains the launcher, bootloader, partition table, OTA metadata, flasher and instructions. The script verifies the kit, backs up each board under its own MAC address, flashes and verifies the launcher, then reboots to Wi-Fi setup. [USB setup instructions](USB-SETUP.md)
+
+To produce a commissioning kit for a subsequent release, use the same ESP-IDF build whose core has been signed and exported above. Install the Python `cryptography` package, then run:
 
 ```sh
-esptool --chip esp32p4 --port "$PORT" flash-id
-esptool --chip esp32p4 --port "$PORT" get-security-info
-esptool --chip esp32p4 --port "$PORT" read-flash 0 0x1000000 .transport-private/factory-backup.bin
-esptool --chip esp32p4 --port "$PORT" verify-flash 0 .transport-private/factory-backup.bin
-```
-
-Build the core as above. Inspect the generated `firmware/core/build/flash_args` and its partition table. With the ESP-IDF environment active, flash this target once using the generated offsets.
-
-```sh
-cd firmware/core
-idf.py -p "$PORT" flash
+python3 tools/release/build-usb-kit.py firmware/core/build .transport-private \
+  "releases/commissioning/crowpanel-usb-$(cat firmware/core/VERSION).zip"
 ```
 
 | Region | Offset | Capacity |

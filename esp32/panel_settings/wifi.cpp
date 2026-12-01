@@ -34,7 +34,7 @@ QueueHandle_t commands;
 EventGroupHandle_t events;
 constexpr EventBits_t gotIP = BIT0, lostIP = BIT1;
 std::atomic<uint32_t> linkState{0};
-std::atomic<bool> unavailable{false};
+std::atomic<bool> unavailable{false}, needsSetup{false};
 std::mutex lock;
 WifiStatus status;
 void (*startFeed)();
@@ -135,13 +135,14 @@ void worker(void *) {
         esp_wifi_init(&init) != ESP_OK || esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK ||
         esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
         (saved.ssid[0] && !configure(saved)) || esp_wifi_start() != ESP_OK) {
-        unavailable = true;
+        needsSetup = unavailable = true;
         message("Wi-Fi hardware unavailable.");
         vTaskDelete(nullptr);
         return;
     }
     // ESP-Hosted automatically connects on STA_START. Give that attempt time
     // to acquire a DHCP lease before the worker retries the saved profile.
+    needsSetup = !saved.ssid[0];
     bool started = false, attempting = saved.ssid[0] != 0, trial = false;
     Credentials candidate{};
     constexpr int64_t joinTimeout = 60000;
@@ -153,6 +154,7 @@ void worker(void *) {
         if ((bits & gotIP) && (linkState.load() & 1)) {
             if (trial && !associatedWith(candidate))
                 continue;
+            needsSetup = false;
             attempting = false;
             ESP_LOGI("panel_wifi", "Station obtained an IP address");
             if (trial && store(candidate)) {
@@ -178,6 +180,7 @@ void worker(void *) {
                 }
             }
         } else if ((bits & lostIP) || (attempting && now >= deadline)) {
+            needsSetup = true;
             if (attempting && !(bits & lostIP))
                 disconnect();
             if (!attempting && !trial && saved.ssid[0])
@@ -238,6 +241,7 @@ bool decode(std::string_view value, uint8_t *out, size_t max) {
     return true;
 }
 } // namespace
+bool wifi_needs_setup() { return needsSetup.load(); }
 uint32_t wifi_link_state() { return linkState.load(); }
 WifiStatus wifi_status() {
     std::lock_guard guard(lock);
@@ -252,7 +256,7 @@ void wifi_start(void (*onFirstConnection)()) {
     events = xEventGroupCreate();
     commands = xQueueCreate(1, sizeof(Command));
     if (!events || !commands || xTaskCreate(worker, "station", 8192, nullptr, 4, nullptr) != pdPASS) {
-        unavailable = true;
+        needsSetup = unavailable = true;
         message("Wi-Fi unavailable.");
     }
 }

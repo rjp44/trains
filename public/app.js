@@ -437,7 +437,8 @@ function stationLabel(plot, { station, column, labelX, width, size, label }, y) 
     'data-station': station.code,
   });
   shape(button, 'title', {}, name + ' · ' + station.code);
-  const visit = () => stationPrompt(name,()=>monitor.watch(station.code),()=>{
+  const visit = () => stationPrompt(name, station.code === monitor.configuredStation,
+    () => monitor.watch(station.code === monitor.configuredStation ? '' : station.code), () => {
     if (station.code === 'WFJ' || station.code === 'HML')
       selectView(station.code === 'WFJ' ? 'watford' : 'hemel');
     else {
@@ -623,7 +624,6 @@ function drawMap(values, services) {
     (svg.querySelector('[data-station="' + CSS.escape(focusStation) + '"]') ?? svg).focus({preventScroll:true});
   const fanEnd = position(junction + 1);
   cardSpace.left = merged && fanEnd < mapWidth - 160 ? Math.max(8, fanEnd + 10) : 8;
-  cardSpace.centre = inView(position(home)) ? position(home) : mapWidth / 2;
   cardSpace.slow.top = (merged ? laneY(8) : 295 * verticalScale) + (zoom >= 3 || inspectedSignal ? 26 : 15);
   queueCardPosition();
   updateBranchStatus(merged);
@@ -854,8 +854,7 @@ function queueCardPosition() {
       card.style.maxWidth = (compact ? Math.max(370, Math.min(455, available)) : Math.max(275, Math.min(330, available))) + 'px';
       const w = card.offsetWidth, h = card.offsetHeight;
       const scale = Math.min(1, available / w, (bottom - top) / h);
-      const centre = offsetX + cardSpace.centre * unit;
-      const x = Math.max(left, Math.min(drawing.clientWidth - w * scale - 4, centre - w * scale / 2));
+      const x = drawing.clientWidth - w * scale - 4;
       card.style.left = x + 'px';
       card.style.top = (line === 'fast' ? bottom - h * scale : top) + 'px';
       card.style.transform = 'scale(' + scale + ')';

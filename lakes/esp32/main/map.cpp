@@ -954,7 +954,14 @@ void gesture(int px, int py, int pdx, int pdy, uint32_t now) {
         Action a = it->action;
         switch (a) {
         case WatchStation: selectStation(i); break;
-        case RailStation: closeDetail(); promptPlace=i; break;
+        case RailStation: {
+            closeDetail();
+            // Interchanges can appear on two route layers. Both use one station watch.
+            auto station = std::find_if(stationPlaces.begin(), stationPlaces.end(),
+                [&](int n) { return !strcmp(places[n].code, places[i].code); });
+            if (station != stationPlaces.end()) promptPlace = *station;
+            break;
+        }
         case FollowTrain: zoom=std::max(2.f,zoom); followedId=selection; closeDetail(); replayAt=now;break;
         case StopFollowing: returnToStation();break;
         case Marker:

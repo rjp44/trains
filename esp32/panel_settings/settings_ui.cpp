@@ -19,7 +19,7 @@ const char *stopName;
 std::string selected;
 WifiStatus network;
 size_t first = 0;
-bool editing, hidden;
+bool editing, hidden, showDownloadsAfterJoin;
 constexpr size_t perPage = 5;
 const auto ink = lv_color_hex(0x183b36), accent = lv_color_hex(0x236b59);
 void render();
@@ -61,6 +61,7 @@ void finish(lv_event_t *) {
         closed();
 }
 void visit(lv_event_t *e) {
+    showDownloadsAfterJoin = false;
     page = Page(value(e));
     editing = false;
     selected.clear();
@@ -354,7 +355,8 @@ void openSettings(void (*onClose)(), const char *stopsLabel) {
     editing = false;
     first = 0;
     hidden = false;
-    page = appPage ? Page::App : apps ? Page::Apps : Page::Wifi;
+    page = !(wifi_link_state() & 1) ? Page::Wifi : appPage ? Page::App : apps ? Page::Apps : Page::Wifi;
+    showDownloadsAfterJoin = page == Page::Wifi && !appPage && apps;
     overlay = lv_obj_create(lv_layer_top());
     lv_obj_set_size(overlay, lv_pct(100), lv_pct(100));
     lv_obj_set_style_radius(overlay, 0, 0);
@@ -368,7 +370,12 @@ void openSettings(void (*onClose)(), const char *stopsLabel) {
     render();
 }
 void pollSettings() {
-    if (overlay && page == Page::Wifi && !editing && network.revision != wifi_revision())
+    if (overlay && page == Page::Wifi && !editing && network.revision != wifi_revision()) {
+        if (showDownloadsAfterJoin && (wifi_link_state() & 1)) {
+            showDownloadsAfterJoin = false;
+            page = Page::Apps;
+        }
         render();
+    }
 }
 } // namespace panel

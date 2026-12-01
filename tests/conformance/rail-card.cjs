@@ -48,7 +48,14 @@ async function check(page, url, id, light) {
   if (!hemel) {
     await page.locator('.line-board .station[data-station]').first().click();
     assert(await follow.isHidden());
+    const stationAction = card.locator('#detail-watch');
+    if ((await stationAction.innerText()).startsWith('Unwatch ')) {
+      await stationAction.tap();
+      await page.locator('.line-board .station[data-station]').first().click();
+    }
     await card.getByRole('button', { name: 'Watch', exact: true }).tap();
+    await page.locator('.line-board .station[data-station]').first().click();
+    await card.getByRole('button', { name: /^Unwatch / }).tap();
     assert(await card.isHidden());
     await page.locator('.line-board [data-signal]').first().press('Enter');
     assert(await card.isVisible());

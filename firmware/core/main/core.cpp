@@ -74,7 +74,9 @@ void drawLakes() {
     lakes::render(crowpanel_back_buffer(), now());
     crowpanel_present();
 }
+bool initialConnectionPending = true;
 void settings() {
+    initialConnectionPending = false;
     if (isLakes) lakes::openPanelSettings(lakes::portraitView());
     else panel::openSettings(nullptr, "Stopping trains only");
 }
@@ -317,6 +319,13 @@ extern "C" void app_main() {
         if (held && now() - holdStart < 10000)
             continue;
         held = false;
+        if (initialConnectionPending) {
+            const bool connected = wifi_link_state() & 1;
+            if (connected || wifi_needs_setup()) {
+                initialConnectionPending = false;
+                if (!connected || (!isHemel && !isLakes)) settings();
+            }
+        }
         TouchFrame frame{};
         if (crowpanel_touch(&frame)) contacts(frame);
         if (isLakes)

@@ -277,7 +277,7 @@ CardLayout cardLayout(int line, const Card &c) {
                                     16 + textWidth(c.route, font(body)),
                                     16 + textWidth(c.running, font(body))});
     const int w = std::min(preferred, panelWidth - space.left - 4);
-    const int x = std::clamp(space.centre - w / 2, space.left, panelWidth - w - 4);
+    const int x = panelWidth - w - 4;
     return {{x, line ? space.top : space.bottom - h, w, h}, body, head, headW};
 }
 void card(lv_layer_t *layer, int line, const Card &c) {
@@ -405,7 +405,8 @@ void trackSelection(Selection &selected, bool followService = false) {
 }
 #ifdef TRANSPORT_CORE
 void chooseTrain(int id, int x, int y);
-void watchLocation(const char *name);
+int stationNamed(const char *name);
+void selectWatch(int n);
 int promptStation=-1;
 #include "berth-register.inc"
 #include "corridor-scroll.inc"

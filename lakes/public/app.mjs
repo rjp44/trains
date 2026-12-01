@@ -310,7 +310,8 @@ function place(name, point, dx, dy, major = false, station = false, railRoute = 
   if (code) for (const el of [dot,label]) {
     el.style.pointerEvents='auto'; el.style.cursor='pointer'; el.setAttribute('role','button');
     el.setAttribute('aria-label',name+' station options'); el.setAttribute('tabindex','0');
-    const open=()=>stationPrompt(name,()=>watch.watch(code));
+    const open = () => stationPrompt(name, code === watch.station?.id,
+      () => watch.watch(code === watch.station?.id ? '' : code));
     el.onclick=open;
     el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}};
   }
