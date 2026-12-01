@@ -253,8 +253,11 @@ extern "C" void app_main() {
         transport::failedBoot();
         esp_restart();
     }
-    if (isLakes) panel::setAppPage(lakes::drawOptions);
-    if (isHemel) panel::setAppPage(hemelOptions);
+    if (isLakes || isHemel) panel::setAppPage([](lv_obj_t *parent) {
+        transport::appSelector(parent);
+        if (isLakes) lakes::drawOptions(parent);
+        else hemelOptions(parent);
+    });
     panel::setAppsPage(transport::appsPage);
     panel::setAboutPage(transport::aboutPage);
     if (isLakes) {

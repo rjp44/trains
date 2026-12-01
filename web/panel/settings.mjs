@@ -67,7 +67,6 @@ export function panelSettings({
     content = dialog.querySelector('.settings-content');
   const pages = {},
     tabs = {};
-  let checkDownloads;
   function visit(title) {
     for (const key of Object.keys(pages)) {
       const active = key === title;
@@ -76,7 +75,8 @@ export function panelSettings({
       tabs[key].tabIndex = active ? 0 : -1;
     }
     content.scrollTop = 0;
-    if (title === 'Downloads') checkDownloads();
+    if (title === 'App') library.listApps();
+    if (title === 'Downloads') library.check();
   }
   for (const title of ['App', 'Downloads', 'Sound', 'Display', 'Wi-Fi', 'About']) {
     const tab = document.createElement('button'),
@@ -113,8 +113,14 @@ export function panelSettings({
       items[to].focus();
     }
   };
-  pages.App.append(...appControls);
-  checkDownloads = downloads(pages.Downloads, globalThis.transportApp?.id || id);
+  const selector = document.createElement('select');
+  selector.setAttribute('aria-label', 'Current app');
+  pages.App.append(settingGroup('Current app', selector), ...appControls);
+  const app = globalThis.transportApp;
+  const library = downloads(pages.Downloads, app?.id || id, selector, app?.manifest?.name || name);
+  for (const event of ['online', 'offline']) window.addEventListener(event, () => {
+    if (dialog.open && !pages.App.hidden) library.listApps();
+  });
   if (installHelp) pages.Downloads.append(installHelp);
 
   function choices(page, title, options, change) {

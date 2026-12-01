@@ -40,6 +40,38 @@ int main() {
     lakes.name = "Lakes";
     lakes.installed = 9004;
     snapshot.apps = {lakes};
+    auto appTab = lv_obj_create(lv_screen_active());
+    transport::appSelector(appTab);
+    assert(findLabel(appTab, "Current app"));
+    auto picker = lv_obj_get_child_by_type(appTab, 0, &lv_dropdown_class);
+    assert(picker && lv_obj_has_state(picker, LV_STATE_DISABLED));
+    assert(!strcmp(lv_dropdown_get_options(picker), "Lakes") && command.empty() && requests == 0);
+
+    transport::Listing hemel;
+    hemel.id = "hemel";
+    hemel.name = "Hemel rail monitor";
+    snapshot.apps.insert(snapshot.apps.begin(), hemel);
+    ++revision;
+    transport::pollApps();
+    assert(lv_dropdown_get_option_count(picker) == 1); // Catalogue-only app.
+    snapshot.apps.front().installed = 9005;
+    ++revision;
+    transport::pollApps();
+    assert(!strcmp(lv_dropdown_get_options(picker), "Hemel rail monitor\nLakes"));
+    assert(lv_dropdown_get_selected(picker) == 1 && !lv_obj_has_state(picker, LV_STATE_DISABLED));
+    lv_obj_send_event(picker, LV_EVENT_VALUE_CHANGED, nullptr);
+    assert(command.empty());
+    lv_dropdown_set_selected(picker, 0);
+    lv_obj_send_event(picker, LV_EVENT_VALUE_CHANGED, nullptr);
+    assert(command == "open hemel" && lv_dropdown_get_selected(picker) == 1);
+    command.clear();
+    snapshot.busy = true;
+    ++revision;
+    transport::pollApps();
+    assert(lv_obj_has_state(picker, LV_STATE_DISABLED));
+    lv_obj_delete(appTab);
+    snapshot.busy = false;
+    snapshot.apps = {lakes};
     transport::appsPage(page);
     assert(requests == 1 && findLabel(page, "Lakes (open)") && command.empty());
 
@@ -73,6 +105,13 @@ int main() {
     assert(!lv_obj_has_state(button(page, "Update"), LV_STATE_DISABLED));
     lv_obj_send_event(button(page, "Update"), LV_EVENT_CLICKED, nullptr);
     assert(command == "install lakes");
+    snapshot.apps.push_back(hemel);
+    snapshot.apps.back().installed = 9005;
+    lv_obj_send_event(button(page, "Installed"), LV_EVENT_CLICKED, nullptr);
+    ++revision;
+    transport::pollApps();
+    lv_obj_send_event(button(page, "Open"), LV_EVENT_CLICKED, nullptr);
+    assert(command == "open hemel");
     lv_obj_delete(page);
     auto last = polls;
     transport::pollApps();

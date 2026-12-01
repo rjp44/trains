@@ -13,6 +13,7 @@ const char *activeAdapter();
 void aboutPage(lv_obj_t* parent);
 std::string status();
 void action(const char *command);
+void appSelector(lv_obj_t *parent);
 void appsPage(lv_obj_t *parent);
 void pollApps();
 } // namespace transport

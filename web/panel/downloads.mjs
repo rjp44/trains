@@ -2,6 +2,8 @@ import { readSetting, saveSetting } from './appearance.mjs';
 const format = (n) => (n >= 1048576 ? (n / 1048576).toFixed(2) + ' MiB' : Math.ceil(n / 1024) + ' KiB');
 const scope = (id) => new URL('/apps/' + id + '/', location.origin).href;
 const cacheId = (name) => /^transport-([a-z][a-z0-9-]*)-[a-f0-9]{64}$/.exec(name)?.[1];
+const validApp = (app) => app && typeof app.name === 'string' && app.name.trim() &&
+  /^[a-z][a-z0-9-]*$/.test(app.id) && app.app === '/apps/' + app.id + '/';
 const workerAPI = () => 'serviceWorker' in navigator && 'caches' in window;
 async function registrations() {
   if (!workerAPI()) return new Map();
@@ -23,7 +25,7 @@ function waitFor(worker, goal) {
     check();
   });
 }
-export function downloads(page, currentId) {
+export function downloads(page, currentId, selector, currentName) {
   page.innerHTML =
     '<div class="settings-group"><label for="library-search">Find an app</label><input type="search" id="library-search" placeholder="Name or description"></div><div class="settings-row"><button type="button" data-refresh>Refresh</button><a href="/apps/">App directory</a></div><p data-space></p><p data-notice role="status"></p><div data-list></div>';
   const list = page.querySelector('[data-list]'),
@@ -39,8 +41,53 @@ export function downloads(page, currentId) {
   const standaloneSite =
     !globalThis.transportApp &&
     !['transport.pickering.org', 'trains-panel.netlify.app'].includes(location.hostname);
-  if (!Array.isArray(catalogue)) catalogue = [];
+  catalogue = Array.isArray(catalogue) ? catalogue.filter(validApp) : [];
   if (standaloneSite) page.querySelector('a').href = 'https://transport.pickering.org/apps/';
+  const appUrl = (id) => standaloneSite ? 'https://transport.pickering.org/apps/' + id + '/' : scope(id);
+  let directoryAvailable = navigator.onLine;
+  let pendingCatalogue;
+  function renderSelector() {
+    const choices = new Map([...saved].map(([id, app]) => [id, app.name]));
+    if (navigator.onLine && directoryAvailable)
+      for (const app of catalogue) choices.set(app.id, app.name);
+    choices.set(currentId, currentName);
+    const entries = [...choices].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
+    if (entries.length !== selector.length || entries.some(([id, name], i) =>
+      selector.options[i].value !== id || selector.options[i].text !== name)) {
+      selector.replaceChildren(...entries.map(([id, name]) => new Option(name, id)));
+    }
+    selector.value = currentId;
+    selector.disabled = entries.length === 1;
+  }
+  selector.onchange = () => {
+    if (selector.value !== currentId) location.assign(appUrl(selector.value));
+  };
+  window.addEventListener('pageshow', () => { selector.value = currentId; });
+  async function readCatalogue() {
+    const response = await fetch(
+      standaloneSite ? 'https://transport.pickering.org/directory.json' : '/directory.json',
+      { cache: 'no-store', signal: AbortSignal.timeout(9000) },
+    );
+    if (!response.ok) throw Error('Directory unavailable');
+    const { applications } = await response.json();
+    if (!Array.isArray(applications)) throw Error('Invalid directory');
+    catalogue = applications.filter(validApp);
+    saveSetting('directory', catalogue);
+  }
+  function loadCatalogue() {
+    if (!pendingCatalogue) {
+      pendingCatalogue = readCatalogue()
+        .then(() => { directoryAvailable = true; })
+        .catch(error => { directoryAvailable = false; throw error; })
+        .finally(() => { pendingCatalogue = undefined; renderSelector(); });
+    }
+    return pendingCatalogue;
+  }
+  function listApps() {
+    renderSelector();
+    void local().catch(() => {});
+    if (navigator.onLine) void loadCatalogue().catch(() => {});
+  }
   function render() {
     list.replaceChildren();
     const apps = new Map([...saved, ...catalogue.map((a) => [a.id, a])]);
@@ -75,7 +122,7 @@ export function downloads(page, currentId) {
       }
       if (id !== currentId || !globalThis.transportApp) {
         const a = document.createElement('a');
-        a.href = standaloneSite ? 'https://transport.pickering.org/apps/' + id + '/' : scope(id);
+        a.href = appUrl(id);
         a.textContent = 'Open';
         controls.append(a);
       }
@@ -138,6 +185,7 @@ export function downloads(page, currentId) {
       }
     }
     saved = found;
+    renderSelector();
     const storage = await navigator.storage?.estimate?.();
     page.querySelector('[data-space]').textContent = storage?.quota
       ? 'Browser storage · ' + format(Math.max(0, storage.quota - storage.usage)) + ' available'
@@ -169,17 +217,7 @@ export function downloads(page, currentId) {
     notice.textContent = 'Checking downloads…';
     try {
       await local();
-      const response = await fetch(
-        standaloneSite ? 'https://transport.pickering.org/directory.json' : '/directory.json',
-        { cache: 'no-store', signal: AbortSignal.timeout(9000) },
-      );
-      if (!response.ok) throw Error();
-      const { applications } = await response.json();
-      if (!Array.isArray(applications)) throw Error();
-      catalogue = applications.filter(
-        (a) => /^[a-z][a-z0-9-]*$/.test(a.id) && a.app === '/apps/' + a.id + '/',
-      );
-      saveSetting('directory', catalogue);
+      await loadCatalogue();
       await Promise.allSettled(
         [...regs]
           .filter(([url]) => catalogue.some((a) => scope(a.id) === url))
@@ -200,5 +238,5 @@ export function downloads(page, currentId) {
   }
   refresh.onclick = check;
   search.oninput = render;
-  return check;
+  return { check, listApps };
 }

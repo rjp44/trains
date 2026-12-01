@@ -11,6 +11,9 @@ lv_obj_t *body, *rows, *search, *keyboard, *storageLabel, *notice, *installedTab
 bool installedOnly = true, dirty = false;
 unsigned page = 0, lastRevision = 0;
 std::string deleting;
+lv_obj_t *selector, *switchNotice;
+std::vector<std::string> selectorIds;
+unsigned selectorRevision, currentIndex;
 constexpr unsigned pageSize = 5;
 std::string sizeText(unsigned bytes) {
     char b[40];
@@ -158,7 +161,58 @@ void render() {
         button(nav, "Next", "next", page + 1 < pages);
     }
 }
+void refreshSelector() {
+    const auto d = directory();
+    std::string names;
+    std::vector<std::string> ids;
+    for (const auto &app : d.apps) {
+        if (!app.installed) continue;
+        if (!ids.empty()) names += '\n';
+        auto name = app.name.empty() ? app.id : app.name;
+        std::replace(name.begin(), name.end(), '\n', ' ');
+        names += name;
+        ids.push_back(app.id);
+    }
+    auto active = std::find(ids.begin(), ids.end(), activeApp());
+    if (active == ids.end()) {
+        names = ids.empty() ? "No apps installed" : "Select an app\n" + names;
+        ids.insert(ids.begin(), "");
+        currentIndex = 0;
+    } else {
+        currentIndex = static_cast<unsigned>(active - ids.begin());
+    }
+    if (ids != selectorIds || names != lv_dropdown_get_options(selector)) {
+        lv_dropdown_close(selector);
+        lv_dropdown_set_options(selector, names.c_str());
+        selectorIds = std::move(ids);
+    }
+    lv_dropdown_set_selected(selector, currentIndex);
+    lv_obj_set_state(selector, LV_STATE_DISABLED, d.busy || selectorIds.size() < 2);
+}
 } // namespace
+void appSelector(lv_obj_t *parent) {
+    label(parent, "Current app");
+    selector = lv_dropdown_create(parent);
+    lv_obj_set_width(selector, 300);
+    switchNotice = label(parent, "");
+    lv_obj_add_flag(switchNotice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(selector, [](lv_event_t *) {
+        selector = nullptr;
+        selectorIds.clear();
+    }, LV_EVENT_DELETE, nullptr);
+    lv_obj_add_event_cb(selector, [](lv_event_t *) {
+        const auto index = lv_dropdown_get_selected(selector);
+        if (index >= selectorIds.size() || index == currentIndex) return;
+        lv_dropdown_set_selected(selector, currentIndex);
+        const auto cmd = "open " + selectorIds[index];
+        action(cmd.c_str()); // A successful switch restarts into the selected app.
+        const auto d = directory();
+        lv_label_set_text(switchNotice, d.busy ? "Downloads are busy. Try again shortly." : d.message.c_str());
+        lv_obj_set_flag(switchNotice, LV_OBJ_FLAG_HIDDEN, !d.busy && d.message.empty());
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
+    selectorRevision = directoryRevision();
+    refreshSelector();
+}
 void appsPage(lv_obj_t *parent) {
     body = parent;
     page = 0;
@@ -201,9 +255,13 @@ void appsPage(lv_obj_t *parent) {
 }
 void pollApps() {
     pollDirectoryCheck();
-    if (!body)
-        return;
+    if (!body && !selector) return;
     auto rev = directoryRevision();
+    if (selector && rev != selectorRevision) {
+        selectorRevision = rev;
+        refreshSelector();
+    }
+    if (!body) return;
     if (dirty || rev != lastRevision) {
         dirty = false;
         lastRevision = rev;
