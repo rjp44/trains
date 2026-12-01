@@ -5,7 +5,7 @@ const freshness = 45000;
 const relay = 'wss://ws.signalmaps.co.uk/new';
 
 // The browser and the optional Node recorder use the same area and freshness rules.
-export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, onFrame, onReset } = {}) {
+export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, onFrame, onReset, onDiagnostic } = {}) {
   const board = new Corridor(layout);
   const stations = new Set(layout.branches?.find((b) => b.id === 'abbey')?.stations.map((s) => s.code) ?? []);
   let transport = 'Disconnected';
@@ -31,7 +31,8 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
       updateAbbey({ ...board.abbey, checked: Date.now(), available: false });
   }
 
-  function reconnect(reason) {
+  function reconnect(reason, detail) {
+    if (detail) onDiagnostic?.(detail);
     stop();
     lastError = reason;
     retry = setTimeout(() => {
@@ -57,8 +58,11 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
     let timetableReady = false;
     let cancelled = false;
     const watchdog = setInterval(() => {
-      if (!cancelled && layout.areas.some((area) => Date.now() - (board.areaTimes[area] || connectedAt) > freshness))
-        reconnect('No fresh sector updates');
+      if (cancelled) return;
+      const now = Date.now();
+      const area = layout.areas.find(area => now - (board.areaTimes[area] || connectedAt) > freshness);
+      if (area) reconnect('No fresh sector updates', 'area_timeout area=' + area +
+        ' age_ms=' + (now - (board.areaTimes[area] || connectedAt)) + ' seeded=' + Boolean(board.areaTimes[area]));
     }, 5000);
     cancelSession = () => {
       cancelled = true;
@@ -123,7 +127,7 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
       if (Number.isInteger(message.messageID)) {
         if (message.messageID === lastId) return;
         if (lastId !== undefined && message.messageID !== lastId + 1) {
-          reconnect('Feed sequence interrupted');
+          reconnect('Feed sequence interrupted', 'sequence_gap expected=' + (lastId + 1) + ' got=' + message.messageID);
           return;
         }
         lastId = message.messageID;
@@ -136,13 +140,13 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
       const received = Date.now();
       const upstream = Number(message.timestamp);
       if (!Number.isFinite(upstream) || Math.abs(received - upstream) > freshness) {
-        reconnect('Relay timestamp is stale');
+        reconnect('Relay timestamp is stale', 'timestamp_skew age_ms=' + (received - upstream));
         return;
       }
       const lastAreaTime = board.areaTimes[message.area];
       if (areaData && upstream < lastAreaTime) return;
       if (areaData && message.type.endsWith('_UPDATE') && lastAreaTime && received - lastAreaTime > freshness) {
-        reconnect('No fresh sector updates');
+        reconnect('No fresh sector updates', 'late_update area=' + message.area + ' age_ms=' + (received - lastAreaTime));
         return;
       }
       const change = board.accept(message, received);

@@ -11,6 +11,7 @@
 #include "settings_ui.h"
 #include "preferences.h"
 #include "wifi.h"
+#include "netlog.h"
 #include "source.h"
 #include "driver/uart.h"
 #include "esp_heap_caps.h"
@@ -195,7 +196,14 @@ void input(char c) {
             line += c;
         return;
     }
-    if (line == "STATUS") {
+    if (line == "NETLOG" || line.rfind("NETLOG ", 0) == 0) {
+        unsigned boot = 0;
+        unsigned long long after = 0;
+        char extra;
+        if (line == "NETLOG" || sscanf(line.c_str(), "NETLOG %8x %llu %c", &boot, &after, &extra) == 2)
+            netlog::dump(transport::activeApp(), TRANSPORT_VERSION, boot, after);
+        else puts("NETLOG_ERROR expected NETLOG or NETLOG <boot> <sequence>");
+    } else if (line == "STATUS") {
         printf("DISPLAY slot=%s refresh=%lu held=%d sound=%u volume=%u brightness=%u orientation=%s "
                "settings=%d touch_capacity=%u\n",
                esp_ota_get_running_partition()->label, (unsigned long)crowpanel_refresh_count(), held,
@@ -242,6 +250,7 @@ void unlockDisplay() { displayMutex.unlock(); }
 extern "C" void app_main() {
     crowpanel_display_init();
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 8192, 0, 0, nullptr, 0));
+    netlog::init();
     panel::loadPreferences();
     cJSON_Hooks hooks{
         [](size_t n) -> void * { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }, free};

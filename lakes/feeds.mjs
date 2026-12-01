@@ -149,16 +149,18 @@ export function createVehicleFeed(readBusArchive) {
     bus: {
       url: 'https://data.bus-data.dft.gov.uk/avl/download/bulk_archive',
       interval: 60_000,
-      async decode(res) {
-        const data = await readBusArchive(await res.arrayBuffer());
+      read: res => res.arrayBuffer(),
+      async decode(bytes) {
+        const data = await readBusArchive(bytes);
         return { generated: Date.parse(data.updated), vehicles: busFixes(data.rows) };
       },
     },
     rail: {
       url: 'https://api.railinfo.uk/map/trains',
       interval: 30_000,
-      async decode(res) {
-        const data = await res.json();
+      read: res => res.text(),
+      decode(text) {
+        const data = JSON.parse(text);
         return { generated: Date.parse(data.generated_at), vehicles: railFixes(data) };
       },
     },
@@ -169,28 +171,38 @@ export function createVehicleFeed(readBusArchive) {
     if (old?.pending) return old.pending;
     if (old && Date.now() - old.value.checked < sources[type].interval) return old.value;
     const entry = { value: old?.value };
-    const { url, decode } = sources[type];
+    const { url, read, decode } = sources[type];
     entry.pending = (async () => {
+      let failure = { kind: 'network' };
       try {
         const res = await fetch(url, {
           headers: { 'User-Agent': 'LakesTransitMap/0.1 (rjp44/trains)' },
           signal: AbortSignal.timeout(8000),
         });
-        if (!res.ok) throw Error('HTTP ' + res.status);
-        entry.value = { ...(await decode(res)), ok: true, checked: Date.now() };
+        if (!res.ok) {
+          failure = { kind: 'http', status: res.status };
+          const retry = res.headers.get('retry-after');
+          if (retry !== null) {
+            const seconds = /^\d+$/.test(retry) ? Number(retry) : Math.ceil((Date.parse(retry) - Date.now()) / 1000);
+            if (Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 2147483647) failure.retrySeconds = seconds;
+          }
+          throw Error('HTTP ' + res.status);
+        }
+        const body = await read(res);
+        failure = { kind: 'decode' };
+        entry.value = { ...(await decode(body)), ok: true, checked: Date.now() };
       } catch (error) {
         entry.value = {
           ...entry.value,
+          failure: ['TimeoutError', 'AbortError'].includes(error.name) ? { kind: 'timeout' } : failure,
           ok: false,
           checked: Date.now(),
           vehicles: entry.value?.vehicles || [],
         };
         console.warn(type + ' feed unavailable', error.message);
-      } finally {
-        entry.pending = null;
       }
       return entry.value;
-    })();
+    })().finally(() => { entry.pending = null; });
     cache.set(type, entry);
     return entry.pending;
   }

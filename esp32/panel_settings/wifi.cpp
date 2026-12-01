@@ -1,5 +1,7 @@
 #include "wifi.h"
+#include "netlog.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
@@ -65,9 +67,15 @@ Credentials savedNetwork() {
     }
     return c;
 }
-void event(void *, esp_event_base_t base, int32_t id, void *) {
+void event(void *, esp_event_base_t base, int32_t id, void *data) {
     bool up = base == IP_EVENT && id == IP_EVENT_STA_GOT_IP;
     linkState.store(((linkState.load() + 2u) & ~1u) | unsigned(up));
+    if (up) netlog::record("wifi got_ip link=%u", unsigned(linkState.load()));
+    else {
+        auto *event = static_cast<wifi_event_sta_disconnected_t *>(data);
+        netlog::record("wifi disconnected reason=%d rssi_dbm=%d link=%u", event ? event->reason : -1,
+                       event ? event->rssi : 0, unsigned(linkState.load()));
+    }
     xEventGroupSetBits(events, up ? gotIP : lostIP);
 }
 bool associatedWith(const Credentials &c) {
@@ -136,6 +144,7 @@ void worker(void *) {
         esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
         (saved.ssid[0] && !configure(saved)) || esp_wifi_start() != ESP_OK) {
         needsSetup = unavailable = true;
+        netlog::record("wifi hardware init failed");
         message("Wi-Fi hardware unavailable.");
         vTaskDelete(nullptr);
         return;
@@ -146,6 +155,7 @@ void worker(void *) {
     bool started = false, attempting = saved.ssid[0] != 0, trial = false;
     Credentials candidate{};
     constexpr int64_t joinTimeout = 60000;
+    int64_t nextSample = 0;
     int64_t retry = 0, deadline = esp_timer_get_time() / 1000 + joinTimeout;
     message(saved.ssid[0] ? "Connecting to saved network..." : "Choose a Wi-Fi network.");
     for (;;) {
@@ -174,7 +184,9 @@ void worker(void *) {
             trial = false;
             if (!started) {
                 esp_sntp_config_t clock = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-                if (esp_netif_sntp_init(&clock) == ESP_OK) {
+                const auto result = esp_netif_sntp_init(&clock);
+                netlog::record("clock sntp_init=%s", esp_err_to_name(result));
+                if (result == ESP_OK) {
                     startFeed();
                     started = true;
                 }
@@ -192,6 +204,13 @@ void worker(void *) {
             trial = false;
             attempting = false;
             retry = now + 1500;
+        }
+        if ((linkState.load() & 1) && now >= nextSample) {
+            nextSample = now + 60000;
+            wifi_ap_record_t ap{};
+            if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK)
+                netlog::record("wifi sample rssi_dbm=%d channel=%u heap_internal=%u", int(ap.rssi),
+                               unsigned(ap.primary), unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
         }
         Command cmd{};
         if (xQueueReceive(commands, &cmd, pdMS_TO_TICKS(150))) {

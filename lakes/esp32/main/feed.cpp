@@ -1,6 +1,7 @@
 #include "cJSON.h"
-#include "esp_crt_bundle.h"
-#include "esp_http_client.h"
+#include "feed-http.h"
+#include "netlog.h"
+#include <cstring>
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -26,36 +27,6 @@ const char *str(const cJSON *o, const char *k) {
 double num(const cJSON *v, double fallback = -1) {
     return cJSON_IsNumber(v) && std::isfinite(v->valuedouble) ? v->valuedouble : fallback;
 }
-bool readBody(std::string &body, const char *url = transport::vehicleFeed.c_str(),
-              int maxBytes = 131072) {
-    esp_http_client_config_t cfg = {};
-    cfg.url = url;
-    cfg.crt_bundle_attach = esp_crt_bundle_attach;
-    cfg.timeout_ms = 12000;
-    cfg.disable_auto_redirect = true;
-    cfg.buffer_size = 4096;
-    auto client = esp_http_client_init(&cfg);
-    if (!client)
-        return false;
-    bool ok = false;
-    if (esp_http_client_open(client, 0) == ESP_OK) {
-        auto length = esp_http_client_fetch_headers(client);
-        auto status = esp_http_client_get_status_code(client);
-        if (status == 200 && length <= maxBytes) {
-            char block[1536];
-            int n;
-            while ((n = esp_http_client_read(client, block, sizeof(block))) > 0 &&
-                   body.size() + n <= size_t(maxBytes))
-                body.append(block, n);
-            ok = n == 0 && esp_http_client_is_complete_data_received(client) && !body.empty();
-        }
-        if (!ok)
-            ESP_LOGW("lakes", "HTTPS %d, received %u bytes", status, unsigned(body.size()));
-        esp_http_client_close(client);
-    }
-    esp_http_client_cleanup(client);
-    return ok;
-}
 // Older deployed Lakes responses omit lastStop. Only consult the upstream map
 // for a new report in stops-only mode, and require the very same train and report.
 void fillMissingStops(const lakes::Snapshot &previous, lakes::Snapshot &current) {
@@ -66,7 +37,7 @@ void fillMissingStops(const lakes::Snapshot &previous, lakes::Snapshot &current)
         if (v.lastStop < 0 && lakes::newRailReport(previous, current, v, now)) missing.push_back(&v);
     if (missing.empty()) return;
     std::string raw;
-    if (!readBody(raw, "https://api.railinfo.uk/map/trains", 2 * 1024 * 1024)) return;
+    if (!transport::feedGet("rail-stop-lookup", "https://api.railinfo.uk/map/trains", raw, 2 * 1024 * 1024, 12000)) return;
     auto name = raw.find("\"trains\"");
     if (name == raw.npos) return;
     auto array = raw.find('[', name + 8);
@@ -94,9 +65,15 @@ void fillMissingStops(const lakes::Snapshot &previous, lakes::Snapshot &current)
 }
 void worker(void *) {
     lakes::Snapshot previous;
+    int previousWait = -1;
     ESP_LOGI("lakes", "C6 Wi-Fi associated; waiting for network time");
     for (;;) {
-        if (!(wifi_link_state() & 1) || time(nullptr) < 1700000000) {
+        const int wait = !(wifi_link_state() & 1) ? 1 : time(nullptr) < 1700000000 ? 2 : 0;
+        if (wait != previousWait) {
+            netlog::record("lakes %s", wait == 1 ? "waiting_for_wifi" : wait == 2 ? "waiting_for_UTC" : "polling");
+            previousWait = wait;
+        }
+        if (wait) {
             vTaskDelay(pdMS_TO_TICKS(1000));
             continue;
         }
@@ -104,10 +81,17 @@ void worker(void *) {
         lakes::Snapshot snapshot;
         snapshot.link = wifi_link_state();
         const auto generation = snapshot.link;
-        bool ok = readBody(body) && lakes::decode(body.c_str(), snapshot);
+        bool ok = transport::feedGet("lakes-snapshot", transport::vehicleFeed.c_str(), body, 131072, 12000);
+        if (ok && !lakes::decode(body.c_str(), snapshot, true)) {
+            netlog::record("lakes invalid_snapshot bytes=%u", unsigned(body.size()));
+            ok = false;
+        }
         snapshot.link = generation;
         if (ok) fillMissingStops(previous, snapshot);
-        ok = ok && generation == wifi_link_state();
+        if (generation != wifi_link_state()) {
+            netlog::record("lakes link_changed during_poll");
+            ok = false;
+        }
         previous.vehicles.clear();
         previous.link = generation;
         previous.railOk = ok && snapshot.railOk;
@@ -122,13 +106,18 @@ void worker(void *) {
         else
             ESP_LOGW("lakes", "Live fetch failed; retrying");
         auto *message = ok ? new lakes::Snapshot(std::move(snapshot)) : nullptr;
-        if (xQueueSend(updates, &message, 0) != pdTRUE)
+        if (xQueueSend(updates, &message, 0) != pdTRUE) {
+            netlog::record("lakes local_queue_full");
             delete message;
+        }
         vTaskDelay(pdMS_TO_TICKS(ok ? 30000 : 12000));
     }
 }
 } // namespace
-void public_feed_start() { xTaskCreate(worker, "lakes_https", 12288, nullptr, 4, nullptr); }
+void public_feed_start() {
+    if (xTaskCreate(worker, "lakes_https", 12288, nullptr, 4, nullptr) != pdPASS)
+        netlog::record("lakes worker_alloc_failed");
+}
 namespace lakes {
 void initFeedQueue() {
     updates = xQueueCreate(2, sizeof(Snapshot *));
@@ -144,7 +133,7 @@ void consumeFeed(uint32_t now) {
             failed();
     }
 }
-bool decode(const char *body, Snapshot &out) {
+bool decode(const char *body, Snapshot &out, bool trace) {
     std::unique_ptr<cJSON, decltype(&cJSON_Delete)> doc(cJSON_Parse(body), &cJSON_Delete);
     if (!doc)
         return false;
@@ -158,6 +147,8 @@ bool decode(const char *body, Snapshot &out) {
             return false;
         bool rail = key[0] == 'r';
         (rail ? result.railOk : result.busOk) = cJSON_IsTrue(field(feed, "ok"));
+        const size_t start = result.vehicles.size();
+        unsigned stale = 0;
         const cJSON *row;
         cJSON_ArrayForEach(row, rows) {
             Vehicle v;
@@ -187,7 +178,23 @@ bool decode(const char *body, Snapshot &out) {
             auto stop = field(row, "lastStop");
             if (cJSON_IsBool(stop)) v.lastStop = cJSON_IsTrue(stop);
             v.nextTime = str(row, "nextTime");
+            if (result.time - v.time >= 120000) ++stale;
             result.vehicles.push_back(std::move(v));
+        }
+        if (trace) {
+            const auto failure = field(feed, "failure");
+            const char *kind = "unknown";
+            for (auto candidate : {"http", "network", "timeout", "decode"})
+                if (!strcmp(candidate, str(failure, "kind"))) kind = candidate;
+            const auto age = [&](const char *key) -> long long {
+                const double t = num(field(feed, key));
+                return t > 0 ? (result.time - int64_t(t))/1000 : -1;
+            };
+            const bool ok = rail ? result.railOk : result.busOk;
+            netlog::record("upstream %s %s status=%d retry_s=%d checked_age_s=%lld generated_age_s=%lld stale_fixes=%u/%u snapshot_age_s=%lld",
+                key, ok ? "ok" : kind, int(num(field(failure,"status"),0)), int(num(field(failure,"retrySeconds"))),
+                age("checked"), age("generated"), stale, unsigned(result.vehicles.size()-start),
+                (long long)time(nullptr) - result.time/1000LL);
         }
     }
     out = std::move(result);

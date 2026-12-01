@@ -1,5 +1,8 @@
 #include "panel.h"
 #include "input.h"
+#ifdef TRANSPORT_CORE
+#include "netlog.h"
+#endif
 #include <array>
 #include <algorithm>
 #include <charconv>
@@ -97,12 +100,20 @@ bool commit(Field trailer, uint32_t now) {
     input::finishFrame(status, observed, now);
     acceptArrival = continuous && (status == 1 || status == 2);
     frameCrc = expected;
+#ifdef TRANSPORT_CORE
+    if (!synced) netlog::record("display frame_sync seq=%u status=%u", unsigned(sequence), unsigned(status));
+#endif
     synced = true;
     lastSeq = sequence;
     received = now;
     return true;
 }
-void lost() {
+void lost(const char *reason, uint32_t gapMs = 0) {
+#ifdef TRANSPORT_CORE
+    if (synced || (lastSeq == 0 && packet.size() > 0)) {
+        netlog::record("display %s last_seq=%u gap_ms=%u packet_bytes=%u", reason, unsigned(lastSeq), unsigned(gapMs), unsigned(packet.size()));
+    }
+#endif
     stopMask = 0;
     acceptArrival = false;
     synced = false;
@@ -140,7 +151,7 @@ void readLine(Field s, uint32_t now) {
     }
     if (s.substr(0, 4) == "@H1\t") {
         if (!packet.empty())
-            lost();
+            lost("partial_frame");
         packet.assign(s);
         packet += '\n';
         return;
@@ -159,13 +170,13 @@ void readLine(Field s, uint32_t now) {
         return;
     if (!s.empty() && s.front() == '!') {
         if (!commit(s.substr(1), now))
-            lost();
+            lost("rejected_frame");
         packet.clear();
         return;
     }
     if (packet.size() + s.size() + 1 > 65536) {
+        lost("frame_limit");
         packet.clear();
-        lost();
         return;
     }
     packet.append(s);
@@ -188,8 +199,8 @@ void feedInput(const char *data, size_t length, uint32_t now, LocalCommand provi
             if ((c != '\t' && (c < 32 || c > 126)) || line.size() >= 520) {
                 dropping = true;
                 line.clear();
+                lost("invalid_line");
                 packet.clear();
-                lost();
             } else
                 line.push_back(char(c));
         }
@@ -199,13 +210,13 @@ void linkEnded() {
     packet.clear();
     line.clear();
     dropping = false;
-    lost();
+    lost("link_reset");
 }
 void input::forgetSequence() { synced = acceptArrival = false; }
 void setArrivalHandler(void (*handler)(Direction, bool)) { arrivalHandler = handler; }
 void updateLive(uint32_t now) {
     if (synced && now - received >= 6500)
-        lost();
+        lost("frame_timeout", now - received);
     if (isLive())
         refreshCards(now);
 }

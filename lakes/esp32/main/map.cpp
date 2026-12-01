@@ -1,4 +1,5 @@
 #include "map.h"
+#include "netlog.h"
 #include "settings_display.h"
 #include "settings_ui.h"
 #include "watch-picker.h"
@@ -855,8 +856,10 @@ void init() {
     dirty = true;
 }
 void receive(Snapshot data, uint32_t now) {
-    if (haveLive && data.time < latest.time)
+    if (haveLive && data.time < latest.time) {
+        netlog::record("lakes ignored_older_snapshot behind_ms=%lld", (long long)(latest.time-data.time));
         return;
+    }
     if(!haveLive && !manualReplay) followedId.clear();
     if (haveLive && !liveFailed && !manualReplay && followedId.empty() && watchedPlace>=0) {
         const int64_t wall = int64_t(time(nullptr)) * 1000;

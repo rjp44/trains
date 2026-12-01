@@ -27,7 +27,16 @@ function abbeyURL(service) {
   });
   return serviceLookup + '?crs=' + params.crs + '&dep=' + params.dep + '&date=' + params.date;
 }
-const feed = createLiveFeed(layout, { abbeyURL, onFrame: arrivals.accept, onReset: arrivals.reset });
+let diagnostic = '';
+const feed = createLiveFeed(layout, {
+  abbeyURL, onFrame: arrivals.accept, onReset: arrivals.reset,
+  onDiagnostic(reason) { diagnostic = reason; },
+});
+export function takeDiagnostic() {
+  const reason = diagnostic;
+  diagnostic = '';
+  return reason;
+}
 const { project, fingerprint,markers } = createProjection(layout);
 const markerIndex=new Map(markers.map((b,i)=>[b.id,i]));
 const schedules = scheduleCache((html) => parseHTML(html).document.documentElement, formatDay);

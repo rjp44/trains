@@ -32,7 +32,8 @@ function simulate(t, options) {
 }
 
 test('a sequence gap reconnects once and each area needs its own fresh snapshot', (t) => {
-  const { feed, sockets } = simulate(t);
+  const reasons = [];
+  const { feed, sockets } = simulate(t, { onDiagnostic: reason => reasons.push(reason) });
   const first = sockets[0];
   first.onopen();
   assert.deepEqual(JSON.parse(first.send.mock.calls[0].arguments[0]).Message.areas, layout.areas);
@@ -41,6 +42,7 @@ test('a sequence gap reconnects once and each area needs its own fresh snapshot'
   assert.equal(feed.snapshot().areaStatus.R1, 'Live');
   first.message('TD_UPDATE', { R15145: 'lost' }, 'R1', 4);
   assert.equal(feed.snapshot().status, 'Stale');
+  assert.deepEqual(reasons, ['sequence_gap expected=3 got=4']);
   assert.equal(feed.snapshot().values.R15145, '2K65');
   feed.start();
   t.mock.timers.tick(2000);
@@ -58,6 +60,7 @@ test('a sequence gap reconnects once and each area needs its own fresh snapshot'
   assert.equal(feed.snapshot().values.R15145, undefined);
   assert.equal(feed.snapshot().values.R15147, '2K65');
   t.mock.timers.tick(50000);
+  assert.match(reasons.at(-1), /^area_timeout area=\w+ age_ms=\d+ seeded=(true|false)$/);
   assert.equal(second.close.mock.callCount(), 1);
   feed.stop();
   t.mock.timers.tick(60000);

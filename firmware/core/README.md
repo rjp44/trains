@@ -63,3 +63,32 @@ The four extents provide 9.75 MiB of app storage. A download needs a contiguous 
 The USB console runs at 115200 baud. Open it with DTR and RTS disabled to avoid resetting the panel. `STATUS` reports the slot, running app and versions, Wi-Fi, preferences and free app space. `APP check`, `APP install core`, `APP install hemel`, `APP open lakes` and `APP delete hemel` invoke the corresponding library actions. `SETTINGS` opens the touchscreen controls. For USB Wi-Fi provisioning, run `python3 firmware/core/provision.py "$PORT"` with pySerial installed.
 
 For feed diagnosis, record the console while the tablet runs normally. Hemel logs relay connections, freshness changes and live train IDs. A `SHOT` framebuffer capture takes about 14 seconds over USB and can itself interrupt the feed. Lakes logs each HTTPS vehicle snapshot. [Hemel feed behaviour](../../apps/hemel/README.md#live-feed)
+
+## Diagnosing intermittent stale maps over USB
+
+Connect the tablet’s USB serial port at 115200 baud. The reader opens the port with DTR and RTS disabled. Run it from the repository root. With several USB serial devices attached, use `--list` and pass the tablet’s port as the last argument. An ESP-IDF Python environment already includes pySerial.
+
+```sh
+# Core 0.9.22: start before reproducing the issue, then press Ctrl-C.
+uv run --with pyserial firmware/core/netlog.py --live | tee tablet-live.log
+
+# Core 0.9.23: retrieve recent history after seeing Stale, before restarting the tablet.
+uv run --with pyserial firmware/core/netlog.py | tee tablet-netlog.log
+
+# Retrieve history and continue recording new events.
+uv run --with pyserial firmware/core/netlog.py --follow | tee tablet-netlog.log
+```
+
+In a serial terminal, send `NETLOG` followed by Enter for the same history. `STATUS` also works on 0.9.22. Core 0.9.23 retains the most recent 256 diagnostic events in RAM (16 if external RAM allocation fails). A restart or app switch that reboots the tablet clears that history. The dump reports its firmware, app, boot ID, uptime, UTC, current signal strength and how many older events rolled out. UTC becomes meaningful after network time synchronises. Each row carries milliseconds since boot. The buffer records endpoint labels, measurements and error codes. It excludes Wi-Fi names, credentials, request URLs and response bodies.
+
+| What appears around the incident | How to interpret it |
+| --- | --- |
+| `wifi disconnected` then `wifi got_ip` | The tablet lost its Wi-Fi association and regained an IP address. The disconnect reason and RSSI narrow down the local link issue. |
+| `http … open`, `headers`, `read` or `incomplete` | The request failed at that stage. Read the elapsed time, bytes received, errno and ESP-TLS fields. A zero HTTP status means the tablet recorded no HTTP response code. |
+| `status=429` or `upgrade_http=429` | The responding HTTP endpoint or WebSocket gateway rate-limited the request. `5xx` indicates a server or gateway error. The log includes the retry interval when supplied in seconds. |
+| `relay area_timeout`, `timestamp_skew`, `sequence_gap` | The WCML feed rejected an old timestamp, missed a numbered message, or saw no fresh update for a subscribed area for over 45 seconds. Compare nearby Wi-Fi, relay and processing events. |
+| `display frame_timeout`, `rejected_frame`, `relay slow_processing`, `local_queue_full` | The WCML display can independently go stale after 6.5 seconds without an accepted frame. Processing times and queue events help distinguish a busy tablet from a quiet relay. |
+| `http lakes-snapshot ok` with `upstream rail http status=429` | The tablet reached the Lakes service and the service reported rate limiting from its rail provider. Bus and rail have separate source records. A service running the older response format reports a failed source as `unknown`. |
+| `upstream … ok` with `stale_fixes` or high `snapshot_age_s` | The HTTP request succeeded. Compare snapshot age, source generation age and the number of fixes already at least two minutes old. Individual Lakes vehicles can age between polls. |
+
+When sharing a capture, include the map name, the approximate time Stale first appeared and whether it recovered on its own. The lines on both sides of the transition are usually the most informative.

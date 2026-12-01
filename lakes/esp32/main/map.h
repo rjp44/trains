@@ -23,7 +23,7 @@ struct Snapshot {
 };
 int routeIndex(const char *name);
 void project(double lon, double lat, double &x, double &y);
-bool decode(const char *body, Snapshot &snapshot);
+bool decode(const char *body, Snapshot &snapshot, bool trace = false);
 void init();
 void initFeedQueue();
 void consumeFeed(uint32_t now);
