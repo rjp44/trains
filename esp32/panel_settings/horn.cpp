@@ -10,6 +10,8 @@
 #include <cmath>
 
 namespace {
+extern const uint8_t wavStart[] asm("_binary_train_horn_wav_start");
+extern const uint8_t wavEnd[] asm("_binary_train_horn_wav_end");
 constexpr unsigned block = 128;
 struct Entry {
     uint32_t tick;
@@ -22,9 +24,11 @@ i2s_chan_handle_t tx;
 
 bool play(hemel::Direction direction, unsigned volume) {
     int16_t pcm[block * 2];
-    for (unsigned offset = 0; offset < horn::frames; offset += block) {
-        const unsigned n = std::min(block, horn::frames - offset);
-        horn::render(direction, offset, n, pcm);
+    const auto *samples = wavStart + horn::headerBytes;
+    const unsigned frames = (wavEnd - samples) / horn::bytesPerFrame;
+    for (unsigned offset = 0; offset < frames; offset += block) {
+        const unsigned n = std::min(block, frames - offset);
+        horn::render(samples, direction, offset, n, pcm);
         if (volume < 100)
             for (unsigned i = 0; i < n * 2; ++i)
                 pcm[i] = int(pcm[i]) * int(volume) / 100;
