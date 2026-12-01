@@ -34,7 +34,7 @@ Run the regression checks with `node --test`. To record all three live areas, st
 
 ## Live feed
 
-The client subscribes to signalling areas R1, WJ and WS. A gap in the relay message sequence or a sector older than 45 seconds triggers a fresh subscription. The panel can show Partial while the areas catch up. Link lost means the schematic lost synchronization with its input, including a gap of 6.5 seconds without a valid projection. [Data sources and licences](credits.md)
+The client subscribes to signalling areas R1, WJ and WS. If one area goes quiet for over 45 seconds, the panel shows Partial and keeps the other areas live. The quiet area recovers with its next current update on the same connection. A break in message sequence, an invalid relay timestamp, a lost connection or silence across all areas triggers a fresh subscription. Link lost means the schematic lost synchronization with its input, including a gap of 6.5 seconds without a valid projection. [Data sources and licences](credits.md)
 
 ## Map references and attribution
 

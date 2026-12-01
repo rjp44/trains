@@ -46,7 +46,7 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
     if (cancelSession || retry !== null) return;
     transport = 'Connecting';
     board.newConnection();
-    const connectedAt = Date.now();
+    let lastSectorUpdate = Date.now();
     let socket;
     try {
       socket = new WebSocket(relay);
@@ -57,12 +57,16 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
     let lastId, abbeyTimer, lookup;
     let timetableReady = false;
     let cancelled = false;
+    // TD updates are sparse. A quiet area can resume from its snapshot while
+    // the same socket continues delivering the other areas in sequence.
+    function checkFeedTimeout(now) {
+      const age = now - lastSectorUpdate;
+      if (age <= freshness) return false;
+      reconnect('No fresh sector updates', 'feed_timeout age_ms=' + age);
+      return true;
+    }
     const watchdog = setInterval(() => {
-      if (cancelled) return;
-      const now = Date.now();
-      const area = layout.areas.find(area => now - (board.areaTimes[area] || connectedAt) > freshness);
-      if (area) reconnect('No fresh sector updates', 'area_timeout area=' + area +
-        ' age_ms=' + (now - (board.areaTimes[area] || connectedAt)) + ' seeded=' + Boolean(board.areaTimes[area]));
+      if (!cancelled) checkFeedTimeout(Date.now());
     }, 5000);
     cancelSession = () => {
       cancelled = true;
@@ -138,6 +142,8 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
         ['TD_ALL', 'TD_UPDATE', 'SEND_ALL', 'SEND_UPDATE'].includes(message.type);
       if (!service && !areaData) return;
       const received = Date.now();
+      // A suspended browser can receive a delta before its watchdog runs.
+      if (checkFeedTimeout(received)) return;
       const upstream = Number(message.timestamp);
       if (!Number.isFinite(upstream) || Math.abs(received - upstream) > freshness) {
         reconnect('Relay timestamp is stale', 'timestamp_skew age_ms=' + (received - upstream));
@@ -145,10 +151,6 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
       }
       const lastAreaTime = board.areaTimes[message.area];
       if (areaData && upstream < lastAreaTime) return;
-      if (areaData && message.type.endsWith('_UPDATE') && lastAreaTime && received - lastAreaTime > freshness) {
-        reconnect('No fresh sector updates', 'late_update area=' + message.area + ' age_ms=' + (received - lastAreaTime));
-        return;
-      }
       const change = board.accept(message, received);
       if (change) onFrame?.(change);
       if (message.type === 'TRUST_ALL' && !timetableReady) {
@@ -156,6 +158,7 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
         if (stations.size) void pollAbbey();
       }
       if (areaData && board.areaTimes[message.area] === upstream) {
+        lastSectorUpdate = Math.max(lastSectorUpdate, Math.min(received, upstream));
         transport = 'Connected';
         lastError = '';
         backoff = 2000;
@@ -184,7 +187,7 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
         ? 'Live'
         : statuses.includes('Live')
           ? 'Partial'
-          : 'Synchronising';
+          : statuses.every((s) => s === 'Stale') ? 'Stale' : 'Synchronising';
     } else if (board.observed !== null) status = 'Stale';
     return {
       status,

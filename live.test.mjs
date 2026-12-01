@@ -7,7 +7,7 @@ import { createLiveFeed } from './live.mjs';
 const layout = JSON.parse(readFileSync(new URL('./public/data/corridor.json', import.meta.url)));
 const now = Date.parse('2026-11-24T22:54:00Z');
 
-function simulate(t, options) {
+function simulate(t, options, corridor = layout) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now });
   const sockets = [];
   const original = globalThis.WebSocket;
@@ -25,7 +25,7 @@ function simulate(t, options) {
     sockets.push(socket);
     return socket;
   };
-  const feed = createLiveFeed(layout, options);
+  const feed = createLiveFeed(corridor, options);
   t.after(() => feed.stop());
   feed.start();
   return { feed, sockets };
@@ -60,11 +60,59 @@ test('a sequence gap reconnects once and each area needs its own fresh snapshot'
   assert.equal(feed.snapshot().values.R15145, undefined);
   assert.equal(feed.snapshot().values.R15147, '2K65');
   t.mock.timers.tick(50000);
-  assert.match(reasons.at(-1), /^area_timeout area=\w+ age_ms=\d+ seeded=(true|false)$/);
+  assert.match(reasons.at(-1), /^feed_timeout age_ms=\d+$/);
   assert.equal(second.close.mock.callCount(), 1);
   feed.stop();
   t.mock.timers.tick(60000);
   assert.equal(sockets.length, 2);
+});
+
+test('Preston keeps three areas live while PX is quiet and accepts its next in-sequence update', (t) => {
+  const preston = JSON.parse(readFileSync(new URL('./apps/preston-crewe/data/corridor.json', import.meta.url)));
+  const { feed, sockets } = simulate(t, {}, preston);
+  const socket = sockets[0];
+  let id = 0;
+  for (const area of preston.areas) {
+    socket.message('TD_ALL', area === 'PX' ? { PX0085: '2K65' } : {}, area, ++id);
+    socket.message('TD_UPDATE', {}, area, ++id);
+  }
+  assert.equal(feed.snapshot().status, 'Live');
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(10000);
+    for (const area of ['CE', 'WA', 'WD']) {
+      socket.message('TD_UPDATE', area === 'WA' ? { WA0008: '1A0' + i } : {}, area, ++id);
+    }
+  }
+  assert.equal(feed.snapshot().status, 'Partial');
+  assert.deepEqual(feed.snapshot().areaStatus, { CE: 'Live', PX: 'Stale', WA: 'Live', WD: 'Live' });
+  assert.equal(feed.snapshot().values.PX0085, '2K65');
+  assert.equal(feed.snapshot().values.WA0008, '1A04');
+  socket.message('TD_UPDATE', { PX0085: '', PX0086: '2K65' }, 'PX', ++id);
+  assert.equal(feed.snapshot().status, 'Live');
+  assert.equal(feed.snapshot().values.PX0086, '2K65');
+  assert.equal(feed.snapshot().values.PX0085, '');
+  assert.equal(socket.close.mock.callCount(), 0);
+  assert.equal(sockets.length, 1);
+});
+
+test('an unseeded area stays unavailable and timetable traffic cannot conceal a silent signalling feed', (t) => {
+  const { feed, sockets } = simulate(t);
+  const socket = sockets[0];
+  socket.message('TD_ALL', {}, 'R1', 1);
+  socket.message('TD_UPDATE', {}, 'R1', 2);
+  t.mock.timers.tick(30000);
+  socket.message('TD_UPDATE', {}, 'R1', 3);
+  t.mock.timers.tick(20000);
+  socket.message('TD_UPDATE', { WJ3129: '2N69' }, 'WJ', 4);
+  assert.equal(feed.snapshot().areaStatus.WJ, 'Stale');
+  assert.equal(feed.snapshot().values.WJ3129, undefined);
+  assert.equal(feed.snapshot().status, 'Partial');
+  socket.message('TRUST_ALL', {}, undefined, 5);
+  t.mock.timers.tick(15000);
+  socket.message('TRUST_UPDATE', {}, undefined, 6);
+  t.mock.timers.tick(15000);
+  assert.equal(socket.close.mock.callCount(), 1);
+  assert.equal(feed.snapshot().status, 'Stale');
 });
 
 test('a delta arriving after sleep cannot make a stale area current before resynchronisation', (t) => {
