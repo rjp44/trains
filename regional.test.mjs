@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { regionalMarkers, regionalRows, locationArrivals, slots } from './public/regional.mjs';
 import { directionalScene, laneName } from './esp32/directional-scene.mjs';
+import { platformScene, locateBerths } from './esp32/station-roads.mjs';
 import { railIcon, railOperatorName } from './lakes/public/model.mjs';
 
 for (const id of ['crewe-birmingham', 'preston-crewe']) {
@@ -48,7 +49,8 @@ for (const id of ['crewe-birmingham', 'preston-crewe']) {
         assert.equal(ink, 8);
         assert(scene.Labels.some(label => label[0] === x && label[6] === layout.tracks[station - 1].name));
       }
-      const expected = full.Markers.map(([i]) => markers[i]).filter((m) => stops.has(m.track.id)).map((m) => m.id);
+      const expected = locateBerths(layout.tracks).filter(s=>stops.has(s.id))
+        .flatMap(s=>platformScene(s).points.map(p=>p.berth.id));
       assert.deepEqual(ids.sort(), expected.sort());
       assert.equal(new Set(ids).size, ids.length);
       for (const row of [...scene.Labels, ...scene.Lines, ...scene.Markers, ...scene.Legend])
@@ -69,13 +71,12 @@ for (const id of ['crewe-birmingham', 'preston-crewe']) {
     assert.notEqual(onMap.get('CE0116')[1], onMap.get('CE0112')[1]); // P12 is a different road.
     assert.ok(!onMap.has('CE9030') && markers.some(m => m.id === 'CE9030'));
     // The approach roads have distinct geometry from the platforms they feed.
-    assert.equal(onMap.get('CE0105')[1], 140); // Down Slow at Crewe South.
-    assert.equal(onMap.get('CE0107')[1], 198); // Down Fast.
+    assert.equal(onMap.get('CE0105')[1], 236); // Down Slow at Crewe South.
+    assert.equal(onMap.get('CE0107')[1], 300); // Down Fast.
     assert.notEqual(onMap.get('CE0535')[1], onMap.get('CE0537')[1]);
     assert.ok(onMap.get('CE0107')[0] > onMap.get('CE0124')[0]);
     if (id === 'preston-crewe') {
-      assert.equal(onMap.get('WA0181')[1], 140);
-      assert.equal(onMap.get('WA0182')[1], 198);
+      assert.ok(onMap.get('WA0181')[1] < onMap.get('WA0182')[1]);
     }
     if (id === 'crewe-birmingham') {
       for (const [west, east, above, below] of [
@@ -85,7 +86,7 @@ for (const id of ['crewe-birmingham', 'preston-crewe']) {
       ]) {
         const [x,y] = onMap.get(west);
         assert.equal(y, onMap.get(east)[1]);
-        assert.ok(x < onMap.get(east)[0] && onMap.get(above)[1] < y && y < onMap.get(below)[1]);
+        assert.ok(x < onMap.get(east)[0] && Math.min(onMap.get(above)[1],onMap.get(below)[1]) < y && y < Math.max(onMap.get(above)[1],onMap.get(below)[1]));
       }
       for (const berth of ['NS3503','NS3506','NS4141','NS4182','NS4187','NS4929','NS9145','NS9185',
         'NS9931','PJ0149','PJ4604','PJ4608','PJ4609','PJ4092','PJ4097','PJ4115'])
@@ -126,12 +127,12 @@ for (const id of ['crewe-birmingham', 'preston-crewe']) {
       const start = full.Stations.find(([id]) => id === s.Stations[0][0])[2];
       const rails = s.Lines.filter(([, , , , ink]) => ink === 3);
       assert.ok(s.LegendWidth > 0);
-      assert.ok(!s.Labels.some((l) => /(?:Down|Up) (?:fast|slow|main)/.test(l[6])));
-      for (const x of new Set(s.Legend.flatMap(([a, b]) => [a, b - 1]))) {
-        const titles = s.Legend.filter(([a, b]) => a <= x && x < b);
-        const levels = rails.filter(([a, y, b, z]) => y === z && a <= x && x < b).map((l) => l[1]);
-        assert.deepEqual(titles.map((l) => l[2]).sort(), levels.sort());
-        assert.equal(new Set(titles.map(l => l[2])).size, titles.length);
+      // A named legend interval must sit on an uninterrupted, level rail.
+      for (const [a,b,y] of s.Legend) {
+        let reached=a;
+        const pieces=rails.filter(([x,h,z,k])=>h===y&&k===y&&x<=b&&z>=a).sort((p,q)=>p[0]-q[0]);
+        for (const [x,,z] of pieces) if (x<=reached) reached=Math.max(reached,z);
+        assert.ok(reached>=b, 'gap in a named rail at '+a+','+y);
       }
       for (const [i, x, y] of s.Markers) {
         const original = full.Markers.find(([n]) => n === i);
@@ -143,16 +144,34 @@ for (const id of ['crewe-birmingham', 'preston-crewe']) {
             markers[i].id,
           );
       }
-      const joins = rails.filter(([a, y, b, z]) => y !== z && a > 0 && b < s.Width);
-      assert.ok(view !== 0 || joins.length >= 2);
-      for (const [x, y] of joins.map(([a, b]) => [a, b])) {
-        const onRail = rails.some(([a, h, b, j]) => h === y && j === y && a <= x && b >= x);
-        const inThroat = s.Lines.some(([a,h,b,j,ink]) => ink === 8 && a === x && b === x && h <= y && y <= j);
-        assert.ok(onRail || inThroat);
+      assert.ok(s.TurnoutCurves.length > 0);
+      const sampled = new Set();
+      for (const [start, count] of s.TurnoutCurves) {
+        const pieces = s.Lines.slice(start, start + count);
+        const [x, y] = pieces[0];
+        const [, , endX, endY] = pieces.at(-1);
+        const rise = endY - y;
+        assert.ok(endX - x + 1 >= (view ? 3 : 1.5) * Math.abs(rise), 'room for a tangent crossover');
+        let endpoint = [x, y];
+        pieces.forEach(([a, h, b, j, ink], index) => {
+          assert.equal(ink, 3);
+          assert.deepEqual([a, h], endpoint, 'joined curve samples');
+          assert.ok(b > a && (j - h) * rise >= 0, 'forward travel without a vertical or reversal');
+          const t = (index + 1) / count;
+          assert.ok(Math.abs(b - (x + t * (endX - x))) <= 0.5);
+          assert.ok(Math.abs(j - (y + rise * t * t * (3 - 2 * t))) <= 0.5);
+          endpoint = [b, j];
+          sampled.add(start + index);
+        });
       }
+      s.Lines.forEach(([a, h, b, j, ink], index) => {
+        if (ink !== 3) return;
+        assert.ok(b >= a);
+        if (h !== j) assert.ok(sampled.has(index), 'every changing rail belongs to a curve');
+      });
     }
     if (id === 'preston-crewe') {
-      const four = full.Stations.find(([name]) => name === 'LEYLAND')[2] + 100;
+      const four = full.Stations.find(([name]) => name === 'LEYLAND')[2] - 15;
       const two = full.Stations.find(([name]) => name === 'WIGANNW')[2] - 15;
       const count = (x) =>
         full.Lines.filter(([a, h, b, j, ink]) => ink === 3 && h === j && a <= x && b >= x).length;

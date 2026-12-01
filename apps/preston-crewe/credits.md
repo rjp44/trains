@@ -1,6 +1,6 @@
 # Preston to Crewe
 
-Train descriptions and service running information from Signal Maps and Network Rail. Reporting locations from Network Rail SMART via VailData. Contains public sector information licensed under the Open Government Licence v3.0.
+Train descriptions and service running information from Signal Maps and Network Rail. Track layouts use the physical track and platform connections in Network Rail TPS. Reporting locations come from Network Rail SMART via VailData. Contains public sector information licensed under the Open Government Licence v3.0.
 
 [Signal Maps](https://signalmaps.co.uk/) · [VailData](https://vaildata.uk/) · [Open Government Licence](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
 

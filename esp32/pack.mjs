@@ -384,7 +384,7 @@ for (const [i,view] of ['sector','hemel','watford'].entries()) {
       const headers = [];
       scene.Labels.forEach((l, n) => {
         const station = l[7] && layout.tracks.find(t => t.name === l[6]);
-        if (station) headers.push([n, 59, 32, Number(/\b(?:Jn|Junction)$/i.test(station.name) && !station.berths.some(b => b.platform))]);
+        if (station) headers.push([n, scene.TurnoutRun ? 18 : 59, scene.TurnoutRun ? 39 : 32, Number(/\b(?:Jn|Junction)$/i.test(station.name) && !station.berths.some(b => b.platform))]);
         else if (approaches.has(l[6])) headers.push([n, 80, 80, 1]);
         else if (sections.has(l[6])) headers.push([n, 12, 12, 1]);
       });

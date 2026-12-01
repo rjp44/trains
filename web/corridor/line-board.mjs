@@ -1,3 +1,4 @@
+import { turnoutPaths } from './rail-curves.mjs';
 import { corridorSpacing } from './rail-spacing.mjs';
 import { stationLabelSpans, placeStationLabels } from './station-labels.mjs';
 import { stationApproaches } from './station-approaches.mjs';
@@ -77,7 +78,7 @@ export function lineBoard(container, layout, tables, id, open) {
     scale = 1,
     requestedZoom = Number.isFinite(savedZoom) ? Math.max(0, Math.min(maxZoom, savedZoom)) : 1,
     spacing, axis, selectedJump,
-    rails = [], labels = [], header = [], spans = [],
+    rails = [], projectTurnouts, labels = [], header = [], spans = [],
     saveTimer,
     width;
   function stationAt(x) {
@@ -137,8 +138,22 @@ export function lineBoard(container, layout, tables, id, open) {
   }
   function place() {
     axis = spacing.at(requestedZoom);
-    for (const { line, x1, x2, platform } of rails) {
-      if (platform) {
+    const curvePath = projectTurnouts(axis.project);
+    for (const rail of rails) {
+      const { line, x1, x2, y1, y2, run, curve, platform, arrow } = rail;
+      if (run) {
+        const a = axis.project(x1), b = axis.project(x2);
+        if (curve) {
+          line.setAttribute('d', curvePath(rail));
+        } else {
+          const inset = Math.max(0, (b - a - run) / 2);
+          line.setAttribute('d', `M ${a} ${y1} H ${a + inset} L ${b - inset} ${y2} H ${b}`);
+        }
+      } else if (arrow) {
+        const tip = axis.project(x2);
+        line.setAttribute('x1', tip - 7 * arrow);
+        line.setAttribute('x2', tip);
+      } else if (platform) {
         const middle = axis.project((x1 + x2) / 2), half = (x2 - x1) / 2;
         line.setAttribute('x1', middle - half);
         line.setAttribute('x2', middle + half);
@@ -147,12 +162,12 @@ export function lineBoard(container, layout, tables, id, open) {
         line.setAttribute('x2', axis.project(x2));
       }
     }
-    const rows = placeStationLabels(axis, header);
+    const rows = placeStationLabels(axis, header, tables[keys[view] + 'TurnoutRun'] ? [18, 39] : undefined);
     for (const label of labels) {
       const { group, x, kind, band } = label;
       const y = kind ? rows.get(label) : label.y;
       group.style.display = y === undefined ? 'none' : '';
-      if (y !== undefined) translate(group, axis.project(x), y);
+      if (y !== undefined) translate(group, axis.project(x) + (label.offset ?? 0), y);
       if (band) {
         band.setAttribute('tabindex', y === undefined ? 0 : -1);
         band.setAttribute('aria-hidden', y !== undefined);
@@ -166,7 +181,25 @@ export function lineBoard(container, layout, tables, id, open) {
     sizeDiagram();
   }
   function buildSpacing() {
-    const boxes = labels.filter(l => !l.kind).map(l => l.bounds);
+    const signs = labels.filter(l => !l.kind);
+    const boxes = signs.map(l => l.bounds);
+    if (tables[keys[view] + 'TurnoutRun']) {
+      // Reserve space for every berth so an arriving train can appear without
+      // covering a platform number or moving the surrounding track geometry.
+      const [, , badgeWidth, badgeHeight] = tables[keys[view] + 'Space'];
+      const berths = points.map(({ x, y }) => ({
+        x, left: -badgeWidth / 2, right: badgeWidth / 2, top: y - badgeHeight / 2, bottom: y + badgeHeight / 2,
+      }));
+      for (const sign of signs) {
+        const box = sign.bounds;
+        if (berths.some(b => b.x === box.x && b.top < box.bottom && b.bottom > box.top)) {
+          sign.offset = badgeWidth / 2 + 4 - box.left;
+          box.right += sign.offset;
+          box.left += sign.offset;
+        }
+      }
+      boxes.push(...berths);
+    }
     for (const p of points) {
       if (!p.signal) continue;
       const radius = 9, top = p.sy - radius, bottom = p.sy + radius;
@@ -278,14 +311,29 @@ export function lineBoard(container, layout, tables, id, open) {
     // Station bands on the same rails need separation even when their names
     // occupy staggered label rows above the track.
     spans = locations.slice(1).map((s, i) => [locations[i][3], s[3], 44]);
-    for (const [x1, y1, x2, y2, ink, weight, station] of tables[key + 'Lines']) {
-      const line = svg(infrastructure, 'line', { x1, y1, x2, y2, stroke: inks[ink], 'stroke-width': weight });
+    const segments = tables[key + 'Lines'];
+    const curves = new Map(tables[key + 'TurnoutCurves'] ?? []);
+    const ratio = tables[key + 'TurnoutRun'] || 0;
+    for (let i = 0; i < segments.length; i++) {
+      const [x1, y1, , , ink, weight, station] = segments[i];
+      const curve = curves.get(i);
+      if (curve) i += curve - 1;
+      const [, , x2, y2] = segments[i];
+      const run = ink === 3 && x1 < x2 && y1 !== y2 ? (curve ? 1.5 : 1) * Math.abs(y2 - y1) * ratio : 0;
+      const line = svg(infrastructure, run ? 'path' : 'line', {
+        ...(run ? { fill: 'none' } : { x1, y1, x2, y2 }),
+        stroke: inks[ink], 'stroke-width': weight,
+      });
       const platform = ink === 4 && y1 === y2 && x2 > x1;
-      rails.push({ line, x1, x2, platform });
+      // An exit arrow is a fixed-size symbol anchored to the end of the rail.
+      const arrow = ratio && ink === 4 && x1 !== x2 && y1 !== y2 ? Math.sign(x2 - x1) : 0;
+      rails.push({ line, x1, x2, y1, y2, run, curve, platform, arrow, road: ink === 3 });
       if (platform) {
         const half = (x2 - x1) / 2;
         spans.push([x1, x1 + half, half], [x1 + half, x2, half]);
-      } else if (x1 < x2) {
+      } else if (run) {
+        spans.push([x1, x2, Math.min(x2 - x1, run)]);
+      } else if (!arrow && x1 < x2) {
         // Leave a readable run for a turnout and a short length of open rail.
         spans.push([x1, x2, Math.min(x2 - x1, y1 === y2 ? 14 : 14 + Math.abs(y2 - y1) * 0.32)]);
       }
@@ -297,6 +345,7 @@ export function lineBoard(container, layout, tables, id, open) {
         stationPaint.push({ id, band: line, ink });
       }
     }
+    projectTurnouts = turnoutPaths(rails);
     for (const [x, y, width, size, ink, background, text, preset] of tables[key + 'Labels']) {
       const label = svg(infrastructure, 'g', { class: 'map-label' });
       let box;

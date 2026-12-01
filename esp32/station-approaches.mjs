@@ -1,7 +1,12 @@
 // Ordered north/west to south/east. Running lines keep their corridor ordinate.
 // Other roads end at the edge of their labelled approach or at a buffer stop.
 // Signal-to-road references are listed in web/corridor/README.md.
-export const mainY = { DS: 140, DF: 198, UF: 256, US: 314 };
+// A 32px rail pitch leaves room for headcode badges even through the busiest
+// station panel, where up to sixteen roads share the same vertical grid.
+// From north/west to south/east at Preston: Down Slow, Up Slow, Down Fast,
+// Up Fast. Keep the parallel main line order tied to the physical approach
+// tracks, rather than grouping by direction and then speed.
+export const mainY = { DS: 236, US: 268, DF: 300, UF: 332 };
 const approaches = {
   WRGTNBQ: {
     before: { name: 'Dallam Junction', main: { DS: ['WA0181'], DF: ['WA0182'], US: ['WA0176'] } },

@@ -19,7 +19,7 @@ export function stationLabelSpans(width, labels) {
   return spans;
 }
 
-export function placeStationLabels(axis, labels) {
+export function placeStationLabels(axis, labels, stationRows = signRows) {
   const items = labels.map(l => {
     const x = axis.project(l.x);
     return { label: l, left: x + l.left, right: x + l.right };
@@ -31,7 +31,7 @@ export function placeStationLabels(axis, labels) {
     for (const { label, left, right } of items) {
       if (!includeJunctions && label.kind !== 'station') continue;
       if (left < gap - 0.01 || right > axis.width - gap + 0.01) return null;
-      const rows = label.kind in captionRows ? [captionRows[label.kind]] : signRows;
+      const rows = label.kind in captionRows ? [captionRows[label.kind]] : stationRows;
       const y = rows.find(row => left >= (ends.get(row) ?? -Infinity) + gap - 0.01);
       if (y === undefined) return null;
       ends.set(y, right);

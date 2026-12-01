@@ -1,7 +1,7 @@
 {
   "id": "preston-crewe",
   "name": "Preston to Crewe",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "minCore": 9016,
   "adapter": "hemel-corridor/1",
   "presentation": "regional",
@@ -21,5 +21,5 @@
     "replay.json"
   ],
   "description": "Scrollable Up and Down WCML track diagram from Preston to Crewe via Wigan North Western and Warrington Bank Quay.",
-  "credits": "Train descriptions and service running information from Signal Maps and Network Rail. Reporting locations from Network Rail SMART via VailData. Crewe signal mappings from the Trainly TD SOP tables. Contains public sector information licensed under the Open Government Licence v3.0. Station codes from the Office of Rail and Road."
+  "credits": "Train descriptions and service running information from Signal Maps and Network Rail. Track layouts from Network Rail TPS. Reporting locations from Network Rail SMART via VailData. Crewe signal mappings from the Trainly TD SOP tables. Contains public sector information licensed under the Open Government Licence v3.0. Station codes from the Office of Rail and Road."
 }
