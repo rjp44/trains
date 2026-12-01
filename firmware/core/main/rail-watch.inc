@@ -116,7 +116,7 @@ void updateWatch(uint32_t wall) {
 constexpr Rect promptBox{(panelWidth-560)/2,189,560,95};
 Rect watchBounds() {
     constexpr int width = 448;
-    Rect box{regionalLayout() ? (panelWidth-width)/2 : panelWidth-width-4,491,width,72};
+    Rect box{regionalLayout() ? (panelWidth-width)/2 : panelWidth-width-4,475,width,88};
     if (!tracked.present) return box;
     for (const auto &marker : scene->markers) {
         if (marker.id != tracked.index) continue;
@@ -128,6 +128,10 @@ Rect watchBounds() {
     }
     return box;
 }
+Rect watchActionBounds(Rect card) {
+    const int width = tracked.index >= 0 ? 128 : 215;
+    return {card.x + card.w - width - 4, card.y + 2, width, 44};
+}
 void drawWatch(lv_layer_t *layer) {
     bool follow=tracked.index>=0;
     if(follow || watchMarker>=0) {
@@ -135,11 +139,14 @@ void drawWatch(lv_layer_t *layer) {
         auto r=follow ? tracked.route.c_str():current[watchMarker].detail.route;
         auto state=follow ? tracked.running.c_str():current[watchMarker].detail.running;
         box(layer,b.x,b.y,b.w,b.h,HemelBand,HemelEdge,5);
-        text(layer,b.x+10,b.y+13,70,follow ? tracked.head.c_str():current[watchMarker].head,16,Text,false);
-        text(layer,b.x+86,b.y+13,b.w-210,follow ? "Following":watchStations[watching].name,14,Muted,false);
-        if(follow) text(layer,b.x+b.w-128,b.y+13,119,"Stop following",14,Text);
-        text(layer,b.x+10,b.y+36,b.w-20,*r?r:"Service details unavailable",16,Text,false);
-        text(layer,b.x+10,b.y+57,b.w-20,(follow && (offline || !tracked.present || current[tracked.index].kind==3))?"Last known position":state,12,Muted,false);
+        const auto action = watchActionBounds(b);
+        const std::string caption = follow ? "Stop following" : "Unwatch " + std::string(watchStations[watching].name);
+        text(layer,b.x+10,b.y+24,70,follow ? tracked.head.c_str():current[watchMarker].head,16,Text,false);
+        text(layer,b.x+86,b.y+24,action.x-b.x-92,follow ? "Following" : "Station watch",14,Muted,false);
+        box(layer,action.x,action.y,action.w,action.h,Board,HemelEdge,4);
+        text(layer,action.x+5,action.y+action.h/2,action.w-10,caption.c_str(),14,Text);
+        text(layer,b.x+10,b.y+56,b.w-20,*r?r:"Service details unavailable",16,Text,false);
+        text(layer,b.x+10,b.y+76,b.w-20,(follow && (offline || !tracked.present || current[tracked.index].kind==3))?"Last known position":state,12,Muted,false);
     }
     if(promptStation>=0 && size_t(promptStation)<watchStations.size()) {
         auto b=promptBox;
@@ -174,7 +181,10 @@ bool watchTap(int x,int y) {
     }
     const auto b=watchBounds();
     if((tracked.index>=0 || watchMarker>=0) && b.contains(x,y)){
-        if(tracked.index>=0 && x>b.x+b.w-137 && y<b.y+34) stopFollow();
+        if(watchActionBounds(b).contains(x,y)) {
+            if(tracked.index>=0) stopFollow();
+            else selectWatch(-1);
+        }
         else if(watchMarker>=0) chooseTrain(watchMarker,x,y);
         return true;
     }

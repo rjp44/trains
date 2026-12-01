@@ -2,6 +2,35 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 
+async function checkStationIndicator(page, url, id, station, recording) {
+  await page.goto(new URL('/apps/' + id + '/', url).href);
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  const selected = page.getByRole('combobox', { name: 'Watch station' });
+  await settings.click();
+  await page.getByRole('button', { name: recording, exact: true }).click();
+  await selected.selectOption({ label: station });
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+  const card = page.locator('.transport-watch-card');
+  const action = card.getByRole('button', { name: 'Unwatch ' + station, exact: true });
+  await action.waitFor();
+  assert(await card.getByText('Watching ' + station, { exact: true }).isVisible());
+  assert((await action.boundingBox()).height >= 44);
+  if (id === 'preston-crewe') {
+    await page.locator('[data-layer=trains] .berth.head').first().click();
+    await page.getByRole('button', { name: 'Follow train', exact: true }).tap();
+    const stop = card.getByRole('button', { name: 'Stop following', exact: true });
+    await stop.waitFor();
+    assert(await action.isHidden());
+    await stop.tap();
+  }
+  await action.tap();
+  await card.waitFor({ state: 'hidden' });
+  await page.reload();
+  await settings.click();
+  assert.equal(await selected.inputValue(), '');
+}
+
 async function check(page, url, id, light) {
   const hemel = id === 'hemel';
   const errors = [];
@@ -70,6 +99,17 @@ async function check(page, url, id, light) {
   if (!url) throw Error('Pass the URL of the built site');
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   try {
+    for (const [id, station, recording] of [
+      ['lakes', 'Kendal', 'Replay'],
+      ['preston-crewe', 'Preston', 'Recorded movements'],
+      ['crewe-birmingham', 'Crewe', 'Recorded movements'],
+    ]) {
+      const page = await browser.newPage({ viewport: { width: 1024, height: 600 }, hasTouch: true, serviceWorkers: 'block' });
+      try {
+        await checkStationIndicator(page, url, id, station, recording);
+        console.log(id, 'Unwatch from train indicator passed');
+      } finally { await page.close(); }
+    }
     for (const id of ['hemel', 'crewe-birmingham', 'preston-crewe']) {
       for (const viewport of [{ width: 1024, height: 600 }, { width: 320, height: 568 }]) {
         const page = await browser.newPage({ viewport, hasTouch: true, serviceWorkers: 'block' });

@@ -46,19 +46,26 @@ const Vehicle *watchTrain(uint32_t now) {
 void watchCard(const Vehicle *v,uint32_t now) {
     const bool following=!followedId.empty();
     if(v || following) {
-        int w=std::min(W-32,540),x=(W-w)/2,y=bottom-88;
-        rect(x,y,w,78,edge);rect(x+1,y+1,w-2,76,paper);
-        text(x+10,y+2,following?"Following":places[watchedPlace].name,muted,w-166);
+        const int w=std::min(W-32,540), h=100, x=(W-w)/2, y=bottom-h-10;
+        const std::string caption = following ? "Stop following" : "Unwatch " + std::string(places[watchedPlace].name);
+        const int buttonWidth = std::min(w-120, textWidth(caption)+24);
+        const Rect action{x+w-buttonWidth-4,y+3,buttonWidth,44};
+        rect(x,y,w,h,edge);rect(x+1,y+1,w-2,h-2,paper);
+        text(x+10,y+12,following?"Following":"Station watch",muted,action.x-x-18);
+        rect(action.x,action.y,action.w,action.h,edge);
+        rect(action.x+1,action.y+1,action.w-2,action.h-2,paper);
+        text(action.x+12,action.y+10,caption,ink,action.w-24);
         if(v) {
             followTitle=v->destination.empty()?v->label:"To "+v->destination;
             followRunning=v->next.empty()?v->last:"Next "+v->next+"  "+v->nextTime;
         }
-        text(x+10,y+26,followTitle,ink,w-20);
-        text(x+10,y+51,!v || (!replaying() && liveFailed) || clockMs(now)-v->time>=120000?"Last known position":followRunning,muted,w-20);
-        if(following) {
-            text(x+w-145,y+2,"Stop following",ink);
-            hits.push_back({{x+w-152,y,152,36},StopFollowing,-1});
-        } else if(v) hits.push_back({{x,y,w,78},Marker,int(v-active().vehicles.data())});
+        text(x+10,y+48,followTitle,ink,w-20);
+        text(x+10,y+73,!v || (!replaying() && liveFailed) || clockMs(now)-v->time>=120000?"Last known position":followRunning,muted,w-20);
+        if (promptPlace < 0) {
+            if (!following && v) hits.push_back({{x,y,w,h},Marker,int(v-active().vehicles.data())});
+            // Hit testing visits the last entry first, so the action wins over the train details.
+            hits.push_back({action,following ? StopFollowing : WatchStation,-1});
+        }
     }
     if(promptPlace>=0) {
         const int w=std::min(W-24,520), x=(W-w)/2,y=(H-94)/2;

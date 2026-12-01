@@ -27,10 +27,10 @@ export function watchPanel(app, stations, fallback, host, change) {
   const caption = document.createElement('small'),
     heading = document.createElement('strong'),
     running = document.createElement('span');
-  const cancel = document.createElement('button');
-  cancel.type = 'button';
-  cancel.textContent = 'Stop following';
-  card.append(caption, heading, running, cancel);
+  const cardAction = document.createElement('button');
+  cardAction.type = 'button';
+  const stopWatching = () => watch('');
+  card.append(caption, heading, running, cardAction);
   host.append(card);
   let placement;
   function placeFollowCard() {
@@ -55,16 +55,17 @@ export function watchPanel(app, stations, fallback, host, change) {
       placement = undefined;
       card.style.bottom = '';
     }
-    card.hidden = !info;
-    if (!info) return;
+    const stationName = select.selectedOptions[0]?.text;
+    card.hidden = !info || (!stop && !select.value);
+    if (card.hidden) return;
     for (const [el, value] of [
-      [caption, info.context],
+      [caption, stop ? info.context : 'Watching ' + stationName],
       [heading, [info.head, info.route].filter(Boolean).join(' · ')],
       [running, info.running || ''],
+      [cardAction, stop ? 'Stop following' : 'Unwatch ' + stationName],
     ])
       if (el.textContent !== value) el.textContent = value;
-    cancel.hidden = !stop;
-    cancel.onclick = stop || null;
+    cardAction.onclick = stop || stopWatching;
   }
   return {
     get station() {

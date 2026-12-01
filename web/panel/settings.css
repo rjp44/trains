@@ -276,7 +276,10 @@
 .transport-watch-card small {color:#c6dbd0; font:12px system-ui,sans-serif;}
 .transport-watch-card [hidden] {display:none;}
 .transport-watch-card button,.watch-action {width:fit-content; font:inherit; cursor:pointer; border-radius:4px; padding:5px 9px; border:1px solid #839c90; color:inherit; background:transparent;}
-.transport-watch-card button {grid-column:2; grid-row:1 / 4;align-self:center;margin-left:6px;}
+.transport-watch-card button {grid-column:2;grid-row:1 / 4;align-self:center;margin-left:6px;min-height:44px;max-width:100%;}
+@media (max-width: 480px) {
+  .transport-watch-card button {grid-column:1;grid-row:auto;margin:3px 0 0;}
+}
 .station-prompt {border:1px solid #789083;border-radius:8px;padding:18px;color:CanvasText;background:Canvas;}
 .station-prompt strong {display:block;margin-bottom:12px;}
 .station-prompt button + button {margin-left:8px;}
