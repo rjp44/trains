@@ -9,7 +9,7 @@ import {
   hemelBerths,
   hemelTrains,
   isTrainCode,
-  operators,
+  operatorDescription,
   stationName,
 } from '../public/hemel.mjs';
 
@@ -35,7 +35,7 @@ function detail(service) {
   return [
     plain(service.id, 24),
     plain(stationName(service.origin) + ' to ' + stationName(service.destination)),
-    plain([operators[service.operator] || service.operator, times, delay].filter(Boolean).join(' | ')),
+    plain([operatorDescription(service), times, delay].filter(Boolean).join(' | ')),
   ];
 }
 

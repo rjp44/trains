@@ -1,4 +1,4 @@
-import { isTrainCode, stationName, operators } from './hemel.mjs';
+import { isTrainCode, stationName, operatorDescription } from './hemel.mjs';
 
 const hemelLocations = {
   HRW: 'HROW',
@@ -135,7 +135,7 @@ export function trainSummary(train, place, call) {
       ? [s.origin && stationName(s.origin), stationName(s.destination)].filter(Boolean).join(' → ')
       : 'Service details unavailable',
     running: [
-      operators[s?.operator] || s?.operator,
+      operatorDescription(s),
       call?.booked ? 'Booked ' + call.booked : call?.passing ? 'Passing' : '',
       Number.isFinite(s?.delay)
         ? s.delay === 0

@@ -7,6 +7,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { parseHTML } from 'linkedom';
 import { Corridor } from '../rail.mjs';
 import { createLiveFeed } from '../live.mjs';
+import { createFreightCategories } from '../public/freight.mjs';
+import { openRailScheduleURL } from '../public/hemel.mjs';
 import { scheduleCache } from './schedules.mjs';
 import { stationArrivals } from './arrivals.mjs';
 import { createProjection, encoder } from './projection.mjs';
@@ -35,7 +37,10 @@ if (args.qemu && (!/^\d+$/.test(args.qemu) || Number(args.qemu) < 1 || Number(ar
 
 const { lookup, expire } = scheduleCache((html) => parseHTML(html).document.documentElement);
 const arrivals = stationArrivals(layout);
-const live = args.recording ? null : createLiveFeed(layout, { onFrame: arrivals.accept, onReset: arrivals.reset });
+const live = args.recording ? null : createLiveFeed(layout, {
+  freightCategories: createFreightCategories({ url: openRailScheduleURL }),
+  onFrame: arrivals.accept, onReset: arrivals.reset,
+});
 const recording = args.recording ? data(presets.get(args.recording)) : null;
 let board = new Corridor(layout),
   frame = 0,

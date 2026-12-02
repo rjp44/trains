@@ -4,6 +4,8 @@ import { locationArrivals } from '../../public/regional.mjs';
 import { parseHTML } from 'linkedom/worker';
 import layout from '../../public/data/corridor.json';
 import { createLiveFeed } from '../../live.mjs';
+import { createFreightCategories } from '../../public/freight.mjs';
+import { openRailScheduleURL } from '../../public/hemel.mjs';
 import { lookupParameters, serviceLookup } from '../../abbey.mjs';
 import { stationArrivals } from '../arrivals.mjs';
 import { createProjection, encoder } from '../projection.mjs';
@@ -29,6 +31,7 @@ function abbeyURL(service) {
 }
 let diagnostic = '';
 const feed = createLiveFeed(layout, {
+  freightCategories: createFreightCategories({ formatDay, url: openRailScheduleURL }),
   abbeyURL, onFrame: arrivals.accept, onReset: arrivals.reset,
   onDiagnostic(reason) { diagnostic = reason; },
 });

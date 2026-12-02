@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { setImmediate as settle } from 'node:timers/promises';
 import { createLiveFeed } from './live.mjs';
+import { createFreightCategories, readFreightCategory } from './public/freight.mjs';
+import { operatorDescription } from './public/hemel.mjs';
+import { regionalRows, regionalMarkers } from './public/regional.mjs';
 
 const layout = JSON.parse(readFileSync(new URL('./public/data/corridor.json', import.meta.url)));
 const now = Date.parse('2026-11-24T22:54:00Z');
 
-function simulate(t, options, corridor = layout) {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now });
+function simulate(t, options, corridor = layout, initialTime = now) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: initialTime });
   const sockets = [];
   const original = globalThis.WebSocket;
   t.after(() => { globalThis.WebSocket = original; });
@@ -30,6 +33,81 @@ function simulate(t, options, corridor = layout) {
   feed.start();
   return { feed, sockets };
 }
+
+const freightService = { id: '076L38CV01', uid: 'H50112', startTime: Date.parse('2026-12-01T17:49Z'), operator: 'ZZ' };
+const freightPath = '/api/hemel-schedule/H50112/01/12/26';
+const freightPage = `<h2>Service 12186287 (H50112) 6L38 Mossend to Dagenham</h2>
+  <tr><td>Train category</td><td>H2</td><td>Unrecognised</td></tr>
+  <tr><td>Train Status</td><td>F</td><td>Freight</td></tr>
+  <td>Real time data is shown for Tuesday 01/12/26</td>
+  <tr><td>01/12/26 11:48:46</td><td>Activated</td><td colspan=11>Train ID = "076L38CV01"</td></tr>`;
+
+test('freight descriptions require the dated schedule and a unique matching activation', () => {
+  const read = (page) => readFreightCategory(page, freightService, freightPath);
+  assert.equal(read(freightPage), 'Automotive freight');
+  assert.equal(read(freightPage.replace('H2', 'B4')), 'Aggregates freight');
+  assert.equal(read(freightPage.replace('H2', 'DT')), 'Test train');
+  assert.equal(read(freightPage.replace('H2', '99')), 'Freight');
+  for (const [value, replacement] of [['H50112', 'H50113'], ['Tuesday 01', 'Tuesday 02'],
+    ['076L38CV01', '076L38CW01'], ['Activated', 'Cancelled']])
+    assert.equal(read(freightPage.replace(value, replacement)), undefined);
+  assert.equal(read(freightPage + '<td>Activated</td><td>Train ID = "076L38CW01"</td>'), undefined);
+  assert.equal(operatorDescription(freightService), 'Freight / engineering');
+  assert.equal(operatorDescription({ ...freightService, operator: 'GB', freightCategory: 'Automotive freight' }), 'GB Railfreight');
+});
+
+test('overnight Preston freight keeps its category when moving and loses it when the headcode is reused', async (t) => {
+  const corridor = JSON.parse(readFileSync(new URL('./apps/preston-crewe/data/corridor.json', import.meta.url)));
+  const berths = regionalMarkers(corridor).filter((b) => b.id.startsWith('PX')).slice(0, 2);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', (url) => new Promise((resolve) => requests.push({ url, resolve })));
+  const frames = [];
+  const { feed, sockets: [socket] } = simulate(t, {
+    freightCategories: createFreightCategories(), onFrame: (f) => frames.push(f),
+  }, corridor, Date.parse('2026-12-02T00:07Z'));
+  const [a, b] = berths.map((m) => m.id);
+  const service = { ti: freightService.id, t: ['PX'], sk: 'H50112261201OC', st: freightService.startTime, tc: 'ZZ' };
+  socket.message('TD_ALL', { [a]: '6L38' }, 'PX');
+  socket.message('TD_UPDATE', {}, 'PX');
+  socket.message('TRUST_ALL', { [service.ti]: service });
+  t.mock.timers.tick(5000);
+  assert.deepEqual(requests.map((r) => r.url), [freightPath]);
+  socket.message('TD_UPDATE', { [a]: '', [b]: '6L38' }, 'PX');
+  t.mock.timers.tick(5000);
+  assert.equal(requests.length, 1);
+  requests[0].resolve({ ok: true, text: async () => freightPage });
+  await settle();
+  const latest = () => feed.snapshot().services['PX/6L38'];
+  assert.equal(operatorDescription(latest()), 'Automotive freight');
+  assert.equal(frames.at(-1).services['PX/6L38'].freightCategory, 'Automotive freight');
+  const row = regionalRows(corridor, feed.snapshot(), true).find((r) => r[2] === '6L38');
+  assert.match(row[5], /Automotive freight/);
+  socket.message('TRUST_UPDATE', { [service.ti]: { ...service, cd: 4 } });
+  assert.equal(operatorDescription(latest()), 'Automotive freight');
+  t.mock.timers.tick(5000);
+  assert.equal(requests.length, 1);
+  socket.message('TRUST_ALL', { '086L38CV02': { ...service, ti: '086L38CV02', sk: 'H50113261202OC', st: Date.now() } });
+  assert.equal(operatorDescription(latest()), 'Freight / engineering');
+  assert.equal(latest().freightCategory, undefined);
+});
+
+test('freight lookup failures back off and named operators and stale areas cost no requests', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const request = t.mock.method(globalThis, 'fetch', async () => { throw Error('Offline'); });
+  const cache = createFreightCategories();
+  const services = { 'PX/6L38': freightService };
+  await cache.refresh(services, () => false);
+  await cache.refresh({ 'PX/6L38': { ...freightService, operator: 'GB' } }, () => true);
+  assert.equal(request.mock.callCount(), 0);
+  await cache.refresh(services, () => true);
+  assert.equal(cache.get(freightService), undefined);
+  t.mock.timers.tick(299999);
+  await cache.refresh(services, () => true);
+  assert.equal(request.mock.callCount(), 1);
+  t.mock.timers.tick(1);
+  await cache.refresh(services, () => true);
+  assert.equal(request.mock.callCount(), 2);
+});
 
 test('a sequence gap reconnects once and each area needs its own fresh snapshot', (t) => {
   const reasons = [];

@@ -16,7 +16,8 @@ import {
   junctionPathSlots,
 } from '/rail.mjs';
 import { createLiveFeed } from '/live.mjs';
-import { optionalHemelStops, stationArrivals, isTrainCode, hemelBerths, hemelTrains, cardCandidates, cardRotation, schedulePath, readHemelSchedule, describeCard, stationName, operators } from '/hemel.mjs';
+import { optionalHemelStops, stationArrivals, isTrainCode, hemelBerths, hemelTrains, cardCandidates, cardRotation, schedulePath, readHemelSchedule, describeCard, stationName, operatorDescription } from '/hemel.mjs';
+import { createFreightCategories } from './freight.mjs';
 
 const $ = (id) => document.getElementById(id);
 const panel = document.querySelector('.panel');
@@ -77,7 +78,7 @@ const request = async (path) => {
 };
 const layout = await request('/data/corridor.json');
 const arrivals = stationArrivals(layout);
-const feed = createLiveFeed(layout, { onFrame: arrivals.accept, onReset: arrivals.reset, abbeyEndpoint: new URL('/api/abbey-lookup', location.origin) });
+const feed = createLiveFeed(layout, { freightCategories: createFreightCategories(), onFrame: arrivals.accept, onReset: arrivals.reset, abbeyEndpoint: new URL('/api/abbey-lookup', location.origin) });
 let live = feed.snapshot();
 const watford = layout.stations.find((s) => s.code === layout.junction.code);
 const dc = layout.branches.find((b) => b.id === 'dc'),
@@ -803,7 +804,7 @@ function trainDetails(board) {
   if (service) {
     const hhmm = s => s && /^\d{4}H?$/.test(s)
       ? s.slice(0, 2) + ':' + s.slice(2, 4) + (s.endsWith('H') ? '½' : '') : '—';
-    $('train-operator').textContent = operators[service.operator] || service.operator || 'Unknown operator';
+    $('train-operator').textContent = operatorDescription(service) || 'Unknown operator';
     $('train-booked').textContent = hhmm(service.departure) + ' → ' + hhmm(service.arrival);
     $('train-running').textContent = Number.isFinite(service.delay)
       ? service.delay === 0 ? 'On time' : Math.abs(service.delay) + ' min ' + (service.delay > 0 ? 'late' : 'early')

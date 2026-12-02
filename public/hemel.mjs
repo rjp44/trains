@@ -81,6 +81,9 @@ export function schedulePath(service, replayTime, formatDay = londonDay) {
   return date ? prefix + date : null;
 }
 
+export const openRailScheduleURL = (path) =>
+  'https://openrail.railcam.uk/rail/livetrain/' + path.split('/').slice(-4).join('/');
+
 const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d½?$/;
 function minutes(time) {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + (time.endsWith('½') ? 0.5 : 0);
@@ -168,13 +171,18 @@ export const operators = {
   GB: 'GB Railfreight',
   FL: 'Freightliner',
   SN: 'Southern',
-  ZZ: 'Operator unavailable',
+  ZZ: 'Freight / engineering',
 };
+
+export function operatorDescription(service) {
+  if (service?.operator === 'ZZ' && service.freightCategory) return service.freightCategory;
+  return operators[service?.operator] || service?.operator;
+}
 
 export function describeCard(train) {
   const { service, stage, track, head, call } = train;
   const route = service ? stationName(service.origin) + ' → ' + stationName(service.destination) : 'Service details unavailable';
-  const company = service && (operators[service.operator] || service.operator || 'Operator unknown');
+  const company = service && (operatorDescription(service) || 'Operator unknown');
   let location = 'At Hemel';
   if (stage !== 'station') location = train.immediate ? 'Approaching Hemel' : train.distance.toFixed(1) + ' mi to Hemel';
   const context = track + ' · ' + location;

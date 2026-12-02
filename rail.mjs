@@ -8,7 +8,8 @@ export const corridorTracks = (layout) => [
 
 // Each train-describer area publishes a full snapshot followed by sparse updates.
 export class Corridor {
-  constructor(layout) {
+  constructor(layout, freightCategory) {
+    this.freightCategory = freightCategory;
     this.areas = layout.areas;
     this.meta = new Map();
     for (const track of corridorTracks(layout)) {
@@ -70,6 +71,10 @@ export class Corridor {
         startTime: s.st,
         updated: s.lu,
       };
+      if (s.tc === 'ZZ' && this.freightCategory) {
+        const label = this.freightCategory(matches[key]);
+        if (label) matches[key].freightCategory = label;
+      }
     }
     return matches;
   }

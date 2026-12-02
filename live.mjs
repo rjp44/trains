@@ -5,8 +5,8 @@ const freshness = 45000;
 const relay = 'wss://ws.signalmaps.co.uk/new';
 
 // The browser and the optional Node recorder use the same area and freshness rules.
-export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, onFrame, onReset, onDiagnostic } = {}) {
-  const board = new Corridor(layout);
+export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, freightCategories, onFrame, onReset, onDiagnostic } = {}) {
+  const board = new Corridor(layout, freightCategories?.get);
   const stations = new Set(layout.branches?.find((b) => b.id === 'abbey')?.stations.map((s) => s.code) ?? []);
   let transport = 'Disconnected';
   let lastError = '';
@@ -65,8 +65,18 @@ export function createLiveFeed(layout, { abbeyEndpoint, abbeyURL = lookupURL, on
       reconnect('No fresh sector updates', 'feed_timeout age_ms=' + age);
       return true;
     }
-    const watchdog = setInterval(() => {
-      if (!cancelled) checkFeedTimeout(Date.now());
+    const watchdog = setInterval(async () => {
+      const now = Date.now();
+      if (cancelled || checkFeedTimeout(now) || transport !== 'Connected' || !timetableReady || !freightCategories) return;
+      const found = await freightCategories.refresh(board.services, (area) => now - board.areaTimes[area] <= freshness);
+      if (!found || cancelled) return;
+      // Rematch current berths. The train may have moved during the lookup.
+      const services = board.matchTrains();
+      if (JSON.stringify(services) !== JSON.stringify(board.services)) {
+        board.services = services;
+        const time = Date.now();
+        onFrame?.({ time, received: time, services });
+      }
     }, 5000);
     cancelSession = () => {
       cancelled = true;

@@ -3,6 +3,7 @@ import { isTrainCode } from './hemel.mjs';
 import { lineBoard } from './line-board.mjs';
 import { Corridor } from './rail.mjs';
 import { createLiveFeed } from './live.mjs';
+import { createFreightCategories } from './freight.mjs';
 import { regionalRows, slots } from './regional.mjs';
 import { panelSettings, settingGroup, trainLabelControl } from './panel/settings.mjs';
 import { readSetting, saveSetting } from './panel/appearance.mjs';
@@ -20,7 +21,7 @@ const board = directional
   : null;
 const physical = new Map(layout.tracks.flatMap((t) => t.berths).map((b, i) => [b.id, i]));
 const focus = layout.tracks.findIndex((t) => t.id === layout.focus);
-const feed = createLiveFeed(layout);
+const feed = createLiveFeed(layout, { freightCategories: createFreightCategories() });
 const replay = new Corridor(layout);
 let frame = 0,
   started = 0,

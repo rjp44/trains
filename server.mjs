@@ -4,6 +4,8 @@ import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
 import { createLiveFeed } from './live.mjs';
+import { createFreightCategories } from './public/freight.mjs';
+import { openRailScheduleURL } from './public/hemel.mjs';
 import { serviceLookup } from './abbey.mjs';
 
 const { values: options } = parseArgs({
@@ -32,6 +34,7 @@ if (options.replay) {
 const recording = options.record ? createWriteStream(options.record, { flags: 'wx' }) : null;
 if (recording) await once(recording, 'open');
 const feed = createLiveFeed(layout, {
+  freightCategories: createFreightCategories({ url: openRailScheduleURL }),
   onFrame: recording ? (frame) => recording.write(JSON.stringify(frame) + '\n') : undefined,
 });
 
@@ -42,6 +45,7 @@ const files = {
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
   '/hemel.mjs': ['hemel.mjs', 'text/javascript'],
+  '/freight.mjs': ['freight.mjs', 'text/javascript'],
   '/train-label.mjs': ['train-label.mjs', 'text/javascript'],
   '/station-codes.mjs': ['station-codes.mjs', 'text/javascript'],
   '/rail-monitor.mjs': ['rail-monitor.mjs','text/javascript'],
@@ -75,7 +79,7 @@ const server = http.createServer(async (req, res) => {
         .writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
         .end(JSON.stringify(feed.snapshot()));
     } else if (schedule) {
-      const response = await fetch('https://openrail.railcam.uk/rail/livetrain/' + schedule[1], {
+      const response = await fetch(openRailScheduleURL(path), {
         signal: AbortSignal.timeout(8000),
       });
       res.writeHead(response.status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })

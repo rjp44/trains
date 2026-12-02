@@ -1,4 +1,4 @@
-import { schedulePath, readHemelScheduleRoot } from '../public/hemel.mjs';
+import { schedulePath, openRailScheduleURL, readHemelScheduleRoot } from '../public/hemel.mjs';
 
 export function scheduleCache(root, formatDay) {
   const schedules = new Map();
@@ -16,7 +16,7 @@ export function scheduleCache(root, formatDay) {
     if (canRequest && entry.used >= entry.retry) {
       entry.retry = Infinity;
       entry.pending = true;
-      fetch('https://openrail.railcam.uk/rail/livetrain/' + path.split('/').slice(-4).join('/'), {
+      fetch(openRailScheduleURL(path), {
         signal: AbortSignal.timeout(8000),
       })
         .then(async (res) =>
