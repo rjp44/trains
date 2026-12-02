@@ -82,6 +82,7 @@ test('overnight Preston freight keeps its category when moving and loses it when
   assert.equal(frames.at(-1).services['PX/6L38'].freightCategory, 'Automotive freight');
   const row = regionalRows(corridor, feed.snapshot(), true).find((r) => r[2] === '6L38');
   assert.match(row[5], /Automotive freight/);
+  assert.equal(row[6], 'FRT');
   socket.message('TRUST_UPDATE', { [service.ti]: { ...service, cd: 4 } });
   assert.equal(operatorDescription(latest()), 'Automotive freight');
   t.mock.timers.tick(5000);
@@ -91,13 +92,13 @@ test('overnight Preston freight keeps its category when moving and loses it when
   assert.equal(latest().freightCategory, undefined);
 });
 
-test('freight lookup failures back off and named operators and stale areas cost no requests', async (t) => {
+test('freight lookup failures back off and passenger descriptions and stale areas cost no requests', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now });
   const request = t.mock.method(globalThis, 'fetch', async () => { throw Error('Offline'); });
   const cache = createFreightCategories();
   const services = { 'PX/6L38': freightService };
   await cache.refresh(services, () => false);
-  await cache.refresh({ 'PX/6L38': { ...freightService, operator: 'GB' } }, () => true);
+  await cache.refresh({ 'PX/1M38': { ...freightService, operator: 'VT' } }, () => true);
   assert.equal(request.mock.callCount(), 0);
   await cache.refresh(services, () => true);
   assert.equal(cache.get(freightService), undefined);

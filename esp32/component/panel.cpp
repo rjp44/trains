@@ -219,6 +219,21 @@ void signal(lv_layer_t *layer, const Marker &m, uint8_t aspect) {
     box(layer, m.x + m.signalOffset - r, m.signalY - r, 2 * r + 1, 2 * r + 1, aspect == 1 ? ink : Board, ink,
         LV_RADIUS_CIRCLE);
 }
+#ifdef TRANSPORT_CORE
+void drawRoundel(lv_layer_t *layer, int cx, int cy, int chip, int height, bool overground) {
+    const float scale = std::min(chip / 18.0f, height / 21.0f);
+    auto centredBox = [&](float w, float h, int rgb, int radius) {
+        const int width = std::max(1, int(std::lround(w * scale)));
+        const int heightPx = std::max(1, int(std::lround(h * scale)));
+        box(layer, cx - width / 2, cy - heightPx / 2, width, heightPx, Board, -1, radius, rgb);
+    };
+    centredBox(15.4f, 15.4f, 0xffffff, LV_RADIUS_CIRCLE);
+    centredBox(18.4f, 5.3f, 0xffffff, 0);
+    centredBox(13.2f, 13.2f, overground ? 0xd55400 : 0xdc241f, LV_RADIUS_CIRCLE);
+    centredBox(8.4f, 8.4f, 0xffffff, LV_RADIUS_CIRCLE);
+    centredBox(16.4f, 3.3f, 0x0019a8, 0);
+}
+#endif
 void badge(lv_layer_t *layer, const Marker &m, int width) {
     const auto &train = current[m.id];
     const int h = scene->badgeHeight;
@@ -238,20 +253,26 @@ void badge(lv_layer_t *layer, const Marker &m, int width) {
 #ifdef TRANSPORT_CORE
     const char *label = train.detail.label;
     const size_t length = strlen(label);
-    if (labelMode == 1 && *train.detail.service && (length == 3 || length == 5)) {
-        const char crs[] = {label[0], label[1], label[2], 0};
-        if (length == 5 && width >= 30) {
-            const auto tag = std::find_if(operatorTags.begin(), operatorTags.end(),
-                [&](const OperatorTag &op) { return !strcmp(op.code, label + 3); });
-            const bool known = tag != operatorTags.end();
+    const bool operatorOnly = length == 2 && (!strcmp(label, "LT") || !strcmp(label, "LO"));
+    if (labelMode == 1 && (operatorOnly || length == 3 || length == 5)) {
+        const char abbreviation[] = {label[0], label[1], label[2], 0};
+        if ((length == 5 || operatorOnly) && width >= 30) {
             const int chip = (width * 36 + 50) / 100;
-            box(layer, x + 1, m.y - h / 2 + 1, chip, h - 2, Board, -1, 2, known ? tag->background : 0x374247);
-            text(layer, x + 1, m.y, chip, known ? tag->name : label + 3, std::min(12, h - 4), Text,
-                 true, known ? tag->foreground : 0xf4f5f6);
+            const char *op = operatorOnly ? label : label + 3;
+            if (!strcmp(op, "LO") || !strcmp(op, "LT")) {
+                drawRoundel(layer, x + 1 + chip / 2, m.y, chip, h, !strcmp(op, "LO"));
+            } else {
+                const auto tag = std::find_if(operatorTags.begin(), operatorTags.end(),
+                    [&](const OperatorTag &t) { return !strcmp(t.code, op); });
+                const bool known = tag != operatorTags.end();
+                box(layer, x + 1, m.y - h / 2 + 1, chip, h - 2, Board, -1, 2, known ? tag->background : 0x374247);
+                text(layer, x + 1, m.y, chip, known ? tag->name : op, std::min(12, h - 4), Text,
+                     true, known ? tag->foreground : 0xf4f5f6);
+            }
             x += chip + 1;
             width -= chip + 1;
         }
-        text(layer, x, m.y, width, crs, size, TrainText);
+        text(layer, x, m.y, width, operatorOnly ? train.head : abbreviation, size, TrainText);
         return;
     }
 #endif

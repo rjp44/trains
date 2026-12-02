@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { trainLabel } from './public/train-label.mjs';
+import { bakerlooWorking, trainLabel } from './public/train-label.mjs';
+import { createProjection, encoder } from './esp32/projection.mjs';
 import { Corridor } from './rail.mjs';
 import { hemelBerths, hemelTrains, cardCandidates, cardRotation, schedulePath, hemelCall, callText } from './public/hemel.mjs';
 
@@ -17,6 +18,27 @@ test('friendly train labels use a matched destination, preserving headcodes for 
   assert.equal(trainLabel({ ...service, ambiguous: true }), '');
   assert.equal(trainLabel({ ...service, id: '' }), '');
   assert.equal(trainLabel({ ...service, destination: 'Ulverston Goods Sidings' }), '');
+  assert.equal(trainLabel({ ...service, operator: 'LT', destination: 'Elephant & Castle LT' }), 'EPHLT');
+  assert.equal(trainLabel({ ...service, operator: 'LT', destination: 'WIMBLEDON' }), 'WIMLT');
+  assert.equal(trainLabel({ ...service, operator: 'LT', destination: 'Unreported' }), 'LT');
+  assert.equal(trainLabel({ ...service, operator: 'LO', destination: null }), 'LO');
+  assert.equal(trainLabel({ ...service, freightCategory: 'Civil engineering train' }), 'HFDLM');
+  assert.equal(trainLabel({ ...service, destination: null, freightCategory: 'Automotive freight' }), 'FRT');
+});
+
+test('Watford DC descriptions supply the Tube destination without a timetable identity', () => {
+  const { markers, project, fingerprint } = createProjection(layout);
+  const berth = 'WS0307', index = markers.findIndex(b => b.id === berth);
+  const state = new Corridor(layout);
+  state.areaTimes.WS = 1;
+  state.values[berth] = 'A237';
+  const view = project(state, () => null);
+  assert.deepEqual(view.rows[index].slice(2), ['A237', '', 'To Elephant & Castle', 'Bakerloo line | Train 237', 'EPHLT']);
+  assert.match(encoder(fingerprint, true)(view, 1), /A237\t\tTo Elephant & Castle\tBakerloo line \| Train 237\tEPHLT/);
+  assert.deepEqual(bakerlooWorking('WS0054', 'J237'), ['HRW', 'To Harrow & Wealdstone']);
+  for (const [id, head, service] of [['WS0077', 'A237'], ['R13143', 'A237'], [berth, '2C23'],
+    [berth, 'Z237'], [berth, 'A237', { ambiguous: true }], [berth, 'A237', { id: 'matched' }]])
+    assert.equal(bakerlooWorking(id, head, service), undefined);
 });
 
 test('Hemel maps the four station berths and searches only their inbound sides', () => {

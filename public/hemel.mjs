@@ -167,6 +167,7 @@ export const operators = {
   XC: 'CrossCountry',
   EM: 'East Midlands Railway',
   LO: 'London Overground',
+  LT: 'London Underground',
   DB: 'DB Cargo UK',
   GB: 'GB Railfreight',
   FL: 'Freightliner',

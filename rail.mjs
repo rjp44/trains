@@ -71,7 +71,7 @@ export class Corridor {
         startTime: s.st,
         updated: s.lu,
       };
-      if (s.tc === 'ZZ' && this.freightCategory) {
+      if (this.freightCategory) {
         const label = this.freightCategory(matches[key]);
         if (label) matches[key].freightCategory = label;
       }

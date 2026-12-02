@@ -20,12 +20,42 @@ function stationCode(destination) {
   return code;
 }
 
-// Packed as CRS followed by the optional two-letter operator code in replay and live packets.
-export function trainLabel(service) {
-  if (!service?.id || service.ambiguous || typeof service.destination !== 'string') return '';
-  const crs = stationCode(service.destination);
-  if (!crs) return '';
+// Wembley Suburban train describer, on the part of the Bakerloo north of Kenton
+// shown by this map. Includes Harrow's reversing siding and its access berths.
+// Route letters: https://www.davros.org/rail/simsig/wembleysub-manual.html
+const bakerlooBerths = new Set(['WS0051', 'WS0052', 'WS0053', 'WS0054', 'WS0055', 'WS0056',
+  'WS0305', 'WS0306', 'WS0307']);
+const bakerlooRoutes = {
+  A: ['EPH', 'To Elephant & Castle'], F: ['QPW', "To Queen's Park"],
+  H: ['WIJ', 'To Willesden Junction'], I: ['SBP', 'To Stonebridge Park'],
+  J: ['HRW', 'To Harrow & Wealdstone'], K: ['WAT', 'To Waterloo'],
+  O: ['LRD', 'Empty to London Road depot'], P: ['QPW', "Empty to Queen's Park"],
+  S: ['DEP', 'Stonebridge Park depot working'], T: ['HRW', 'Empty to Harrow & Wealdstone'],
+  W: ['KBN', 'Empty to Kilburn High Road'],
+};
+export function bakerlooWorking(berth, head, service) {
+  if (service?.id || service?.ambiguous || !bakerlooBerths.has(berth) || !/^[A-Z][0-9]{3}$/.test(head)) return;
+  return bakerlooRoutes[head[0]];
+}
+
+const tubeCodes = { 'QUEENS PARK': 'QPW', WATERLOO: 'WAT', RICHMOND: 'RMD',
+  'LONDON ROAD DEPOT': 'LRD', 'STONEBRIDGE PARK DEPOT': 'DEP', 'EDGWARE ROAD': 'EDR' };
+function tubeStationCode(destination) {
+  const name = destination.toUpperCase().trim().replace(/\s+(?:UNDERGROUND(?: STATION)?|LT|LUL|D\.?C\.?)$/, '')
+    .replaceAll('&', 'AND').replace(/['’]/g, '');
+  return tubeCodes[name] || stationCode(name);
+}
+
+// Three-letter destination plus optional operator. A lone TfL operator keeps
+// its roundel alongside the original headcode when no abbreviation is known.
+export function trainLabel(service, tube) {
+  if (tube) return tube[0] + 'LT';
+  if (!service?.id || service.ambiguous) return '';
+  if (/\bfreight$/i.test(service.freightCategory || '')) return 'FRT';
   const op = service.operator;
+  const destination = typeof service.destination === 'string' ? service.destination : '';
+  const crs = op === 'LT' ? tubeStationCode(destination) : stationCode(destination);
+  if (!crs) return op === 'LO' || op === 'LT' ? op : '';
   return crs + (op !== 'ZZ' && /^[A-Z]{2}$/.test(op) ? op : '');
 }
 

@@ -1,5 +1,5 @@
 import { regionalMarkers, regionalRows } from '../public/regional.mjs';
-import { trainLabel } from '../public/train-label.mjs';
+import { bakerlooWorking, trainLabel } from '../public/train-label.mjs';
 // The asset packer and live bridge must agree on the marker index and its meaning.
 import { crc32 } from 'node:zlib';
 import { corridorTracks, withStationReports } from '../rail.mjs';
@@ -69,7 +69,9 @@ export function createProjection(layout) {
       const aspect = current ? ({ on: 1, off: 2 }[state.values[b.bit]] ?? 0) : 0;
       const kind = !head ? 0 : !current ? 3 : isTrainCode(head) ? 1 : 2;
       const service = head && state.services[area + '/' + head];
-      return [aspect, kind, head, ...detail(service), trainLabel(service)];
+      const tube = head && bakerlooWorking(b.id, head, service);
+      const info = tube ? ['', plain(tube[1]), 'Bakerloo line | Train ' + head.slice(1)] : detail(service);
+      return [aspect, kind, head, ...info, trainLabel(service, tube)];
     });
     const groups = fresh('R1') ? hemelTrains(berths, state, fresh) : { fast: [], slow: [] };
     const cards = Object.values(groups).flatMap((trains) => {

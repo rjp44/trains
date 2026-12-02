@@ -4,7 +4,7 @@ import {panelSettings, settingGroup, trainLabelControl} from './panel/settings.m
 import {mapGestures} from './panel/gestures.mjs';
 import {corridorSpacing, placeRailSigns, railViewProjection} from './rail-spacing.mjs';
 import {readSetting, saveSetting} from './panel/appearance.mjs';
-import {trainLabel} from './train-label.mjs';
+import {bakerlooWorking, trainLabel} from './train-label.mjs';
 import {drawHeadcode, drawSignalLamp, showHeadcode, showSignalAspect, trainWidth} from './rail-symbols.mjs';
 import {
   Corridor,
@@ -319,17 +319,19 @@ function paintTraffic(values, services) {
       if (point.train) { point.train.remove(); point.train = null; }
       continue;
     }
-    const friendly = labels.friendly ? trainLabel(services[area + '/' + head]) : '';
+    const service = services[area + '/' + head];
+    const tube = bakerlooWorking(m.id, head, service);
+    const friendly = labels.friendly ? trainLabel(service, tube) : '';
     const followed = monitor.followedBerth === m.id;
     const selected = trainSelection?.head === head && trainSelection?.berth === m.id;
-    const key = [head, friendly, current, followed, selected].join('/');
+    const key = [head, friendly, tube?.[1], current, followed, selected].join('/');
     if (point.train && point.trainKey === key) continue;
     if (!point.train) {
       point.train = activate(trainLayer, `translate(${x} ${y})`, m.id, '');
       point.symbol = drawHeadcode(shape, point.train, 0, 0, trainWidth);
     }
     point.trainKey = key;
-    const title = head + ' · ' + m.track.name + ' · ' + markerLocation(m) + (followed ? ' · Following' : '');
+    const title = head + (tube ? ' · Bakerloo · ' + tube[1] : '') + ' · ' + m.track.name + ' · ' + markerLocation(m) + (followed ? ' · Following' : '');
     point.train.setAttribute('aria-label', title);
     point.train.firstChild.textContent = title;
     point.train.classList.toggle('followed', followed);
@@ -791,11 +793,12 @@ $('follow-train').onclick = () => {
 function trainDetails(board) {
   const t = trainSelection;
   const { marker: m, current, service, ambiguous } = locateTrain(t, markers, board);
+  const tube = !ambiguous && bakerlooWorking(m.id, t.head, service);
   const train = isTrainCode(t.head);
   $('popout-headcode').textContent = t.head;
   $('popout-title').textContent = service
     ? stationName(service.origin) + ' → ' + stationName(service.destination)
-    : train ? 'Train service' : 'Signalling description';
+    : tube ? tube[1] : train ? 'Train service' : 'Signalling description';
   const follow = $('follow-train');
   if ((!current || !train) && document.activeElement === follow) $('close-train').focus({preventScroll: true});
   follow.hidden = !current || !train;
@@ -812,6 +815,7 @@ function trainDetails(board) {
     $('train-schedule').textContent = 'Schedule UID ' + (service.uid || '—');
   } else {
     $('train-note').textContent = ambiguous ? 'Several services share this headcode here.'
+      : tube ? 'Bakerloo line · Train ' + t.head.slice(1)
       : train ? 'Service details unavailable for this description.' : 'Operational code reported by the train describer.';
   }
   if (service?.action) {

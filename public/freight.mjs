@@ -48,7 +48,8 @@ export function createFreightCategories({ formatDay, url = (path) => path } = {}
     if (busy) return;
     const now = Date.now();
     for (const [berth, s] of Object.entries(services)) {
-      if (s.operator !== 'ZZ' || !/^[A-Z0-9]{10}$/.test(s.id) || !fresh(berth.slice(0, 2))) continue;
+      if (!/^[A-Z0-9]{10}$/.test(s.id) || !fresh(berth.slice(0, 2))) continue;
+      if (s.operator !== 'ZZ' && !/^[4678][A-Z]\d{2}$/.test(berth.slice(3))) continue;
       const id = key(s);
       const entry = records.get(id);
       if (entry && (entry.label || now < entry.retry)) continue;

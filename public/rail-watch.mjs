@@ -1,4 +1,5 @@
 import { isTrainCode, stationName, operatorDescription } from './hemel.mjs';
+import { bakerlooWorking } from './train-label.mjs';
 
 const hemelLocations = {
   HRW: 'HROW',
@@ -128,14 +129,15 @@ export function locateFollow(target, ids, board) {
 
 export function trainSummary(train, place, call) {
   const s = train.service;
+  const tube = bakerlooWorking(train.berth, train.head, s);
   return {
     head: train.head,
     context: place,
     route: s?.destination
       ? [s.origin && stationName(s.origin), stationName(s.destination)].filter(Boolean).join(' → ')
-      : 'Service details unavailable',
+      : tube ? tube[1] : 'Service details unavailable',
     running: [
-      operatorDescription(s),
+      tube ? 'Bakerloo line · Train ' + train.head.slice(1) : operatorDescription(s),
       call?.booked ? 'Booked ' + call.booked : call?.passing ? 'Passing' : '',
       Number.isFinite(s?.delay)
         ? s.delay === 0
