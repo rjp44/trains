@@ -17,10 +17,18 @@ void selectStation(int i) {
 }
 void loadStation() {
     char code[8]="WDM"; transport::loadView("lakes_watch",code);
+    stationRoutes.assign(places.size(), 0);
     stationPlaces.clear();watchedPlace=-1;
     for(size_t i=0;i<places.size();++i) {
         const auto &p=places[i];
-        if(p.route<8 || std::any_of(stationPlaces.begin(),stationPlaces.end(),[&](int n){return !strcmp(p.code,places[n].code);})) continue;
+        if (p.route < 8) continue;
+        auto first = std::find_if(stationPlaces.begin(), stationPlaces.end(),
+                                  [&](int n) { return !strcmp(p.code, places[n].code); });
+        if (first != stationPlaces.end()) {
+            stationRoutes[*first] |= 1u << p.route;
+            continue;
+        }
+        stationRoutes[i] = 1u << p.route;
         stationPlaces.push_back(i);
         if(!strcmp(code,p.code)) watchedPlace=i;
     }

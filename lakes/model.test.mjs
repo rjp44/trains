@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { busFixes, railFixes } from './feeds.mjs';
-import { railBearing, visibleFixes, project, order } from './public/model.mjs';
+import { railBearing, visibleFixes, project, order, mapStations } from './public/model.mjs';
 
 const read = (name) => JSON.parse(readFileSync(new URL('./public/data/' + name, import.meta.url)));
 const now = Date.parse('2026-11-25T12:05:54Z');
@@ -18,6 +18,25 @@ test('bus GPS is geofenced and newer observations win for the same vehicle', () 
   assert.equal(results[0].time, Date.parse(fix.time));
   assert.equal(results[0].precision, 'Vehicle GPS');
 });
+test('each map station owns one label across all of its routes', () => {
+  const lines = read('rail.json').lines;
+  const stations = mapStations(lines);
+  for (const [route, line] of Object.entries(lines)) {
+    for (const {code} of line.stations) {
+      const copies = stations.filter(s => s.code === code);
+      assert.equal(copies.length, 1, code);
+      assert.ok(copies[0].routes.includes(route), route + ' at ' + code);
+    }
+  }
+  const routesAt = code => stations.find(s => s.code === code).routes.toSorted();
+  assert.deepEqual(routesAt('OXN'), ['rail', 'wcml']);
+  assert.deepEqual(routesAt('LAN'), ['coast', 'wcml']);
+  // A future interchange uses the same rule, including on a third line.
+  const stop = {code:'XXX', name:'Interchange', point:[1, 2]};
+  const line = {stations:[stop]};
+  assert.deepEqual(mapStations({a:line, b:line, c:line}), [{...stop, routes:['a','b','c']}]);
+});
+
 test('main-line and branch traffic at Oxenholme receive their own route and direction', () => {
   const train = {
     id: 'X',

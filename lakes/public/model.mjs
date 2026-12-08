@@ -58,6 +58,18 @@ export const londonTime = (t) =>
     minute: '2-digit',
     second: '2-digit',
   });
+// A station can serve several routes, each with its own track vertex.
+export function mapStations(lines) {
+  const byCode = new Map();
+  for (const [route, line] of Object.entries(lines)) {
+    for (const {code, name, point} of line.stations) {
+      if (!byCode.has(code)) byCode.set(code, {code, name, point, routes: []});
+      byCode.get(code).routes.push(route);
+    }
+  }
+  return [...byCode.values()];
+}
+
 export const project = ([lon, lat], frame) => [
   (lon - frame.west) * frame.units * frame.aspect,
   (frame.north - lat) * frame.units,

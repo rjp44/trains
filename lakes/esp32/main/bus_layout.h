@@ -102,6 +102,10 @@ inline Sprite vehicleSprite(int sideAsset, float heading, unsigned frames) {
     }
     return {3, View::Side};
 }
+inline float vehicleScale(float zoom) {
+    const float stops = std::log2(zoom);
+    return std::min(2.4f, 1.f + .35f * stops) * std::min(1.f, .8f + .1f * stops);
+}
 struct Box {
     float x, y, w, h;
 };
@@ -129,10 +133,12 @@ struct Marker {
     float distance;
     Box box{};
     float drawDistance{};
+    bool offset = false;
+    Point anchor{};
 };
 template <class Inside>
 bool place(Marker &m, const std::vector<Path> &paths, const std::vector<Box> &occupied, float unit,
-           Inside inside, unsigned spriteCount = 13) {
+           Inside inside, unsigned spriteCount = 13, bool fanOut = false) {
     auto cost = [&](Box b) {
         float sum = 0;
         for (const auto other : occupied)
@@ -173,6 +179,25 @@ bool place(Marker &m, const std::vector<Path> &paths, const std::vector<Box> &oc
                 return true;
         }
     }
+    if (fanOut) {
+        m.anchor = pointAt(path, m.drawDistance);
+        const bool anchorVisible = inside(m.anchor);
+        for (float radius : {20.f, 32.f, 44.f, 56.f, 68.f}) {
+            for (int side = 0; side < 16; ++side) {
+                const float angle = (m.bearing + 22.5 * side) * radians;
+                Point p{m.anchor.x + radius * unit * std::cos(angle), m.anchor.y + radius * unit * std::sin(angle)};
+                if (anchorVisible && !inside(p)) continue;
+                auto box = footprint(p, m.bearing, unit, true, spriteCount);
+                const float score = cost(box);
+                if (score >= best) continue;
+                m.point = p;
+                m.box = box;
+                m.offset = true;
+                best = score;
+                if (!best) return true;
+            }
+        }
+    }
     return false;
 }
 // Markers arrive in path/progress order. Assign the occupied slots in that order too.
@@ -189,6 +214,8 @@ inline void restoreOrder(std::vector<Marker> &markers) {
                 marker->point = slot.point;
                 marker->bearing = slot.bearing;
                 marker->box = slot.box;
+                marker->offset = slot.offset;
+                marker->anchor = slot.anchor;
                 marker->drawDistance = slot.drawDistance;
                 ++marker;
             }

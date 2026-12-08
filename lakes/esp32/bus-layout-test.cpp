@@ -47,6 +47,17 @@ int main() {
     assert(vehicleSprite(3, -1, railAtlasFrames).asset == 15);
     assert(vehicleSprite(3, NAN, railAtlasFrames).view == View::Front);
 
+    assert(vehicleScale(1) == .8f && vehicleScale(4) == 1.7f);
+    {
+        const Vertex road[] = {{0, 0, 0}, {64, 0, 8}};
+        const std::vector<Path> shortRoad{{road, 2}};
+        const float unit = .85f * vehicleScale(1);
+        const Box train = footprint({0, 0}, 90, unit, false);
+        Marker bus{1, {4, 0}, 90, 0, 4};
+        assert(place(bus, shortRoad, {train}, unit, [](Point) { return true; }, 24, true));
+        assert(bus.offset && bus.anchor.y == 0 && !overlap(train, bus.box));
+    }
+
     const Vertex zigzag[] = {{0, 96, 0}, {0, 8, 11}, {8, 8, 12}, {8, 0, 13}, {0, 0, 14}, {0, -96, 26}};
     const Path path{zigzag, 6};
     auto middle = nearest(path, {1, .5f}, -1);

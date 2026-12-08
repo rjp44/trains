@@ -267,16 +267,19 @@ void network() {
         }
     }
 }
+// Indexed like the per-route places in the package. Each station's first row owns its label.
+std::vector<unsigned> stationRoutes;
 std::vector<Rect> occupied;
 void geography() {
     occupied.clear();
     for (const auto &p : places) {
         bool major = !strcmp(p.code, "BIF") || !strcmp(p.code, "WTH") || !strcmp(p.code, "LAN") ||
                      !strcmp(p.code, "ULV") || !strcmp(p.code, "GOS");
-        if (p.route >= 0 && !major && !visible(p.route))
-            continue;
-        if (p.route == 9 && !major && zoom < 2 && !(mask & (1 << 9)))
-            continue;
+        if (p.route >= 0) {
+            const unsigned owners = stationRoutes[&p - places.data()];
+            if (!owners || (!major && mask && !(owners & mask))) continue;
+            if (owners == (1u << 9) && !major && zoom < 2 && !(mask & owners)) continue;
+        }
         int x = sx(p.point.x / 8.f), y = sy(p.point.y / 8.f);
         if (x < 0 || x >= W || y < top + 3 || y >= bottom - 3)
             continue;
@@ -395,7 +398,7 @@ void drawVehicleSprite(int x, int y, int asset, float size, double angle, int fl
 void vehicles(uint32_t now) {
     const auto &data = active();
     count = 0;
-    float fullSize = std::min(2.4f, 1.f + .35f * log2f(zoom));
+    float fullSize = bus::vehicleScale(zoom);
     std::vector<bus::Marker> markers;
     for (unsigned i = 0; i < data.vehicles.size(); i++) {
         const auto &v = data.vehicles[i];
@@ -417,14 +420,14 @@ void vehicles(uint32_t now) {
     std::vector<bus::Box> footprints;
     auto inside = [&](bus::Point p) { return sx(p.x) >= 0 && sx(p.x) < W && sy(p.y) >= top && sy(p.y) < bottom; };
     const auto anchors = markers;
-    float busSize = 1;
-    for (float factor : {1.f, .82f, .66f, .52f, .4f}) {
-        busSize = factor;
+    float layoutSize = 1;
+    for (float factor : {1.f, .92f, .85f}) {
+        layoutSize = factor;
         markers = anchors;
         footprints.clear();
         bool crowded = false;
         for (auto &m : markers) {
-            if (!bus::place(m, busPaths, footprints, unit * (m.path < 0 ? 1 : factor), inside, spriteCount)) crowded = true;
+            if (!bus::place(m, busPaths, footprints, unit * factor, inside, spriteCount, factor == .85f)) crowded = true;
             footprints.push_back(m.box);
         }
         if (!crowded) break;
@@ -434,13 +437,18 @@ void vehicles(uint32_t now) {
         occupied.push_back({left, up, sx(box.x + box.w) - left + 1, sy(box.y + box.h) - up + 1});
     }
     bus::restoreOrder(markers);
+    for (const auto &m : markers) {
+        if (!m.offset) continue;
+        const auto ink = color(routes[data.vehicles[m.index].route].rgb);
+        track(sx(m.anchor.x), sy(m.anchor.y), sx(m.point.x), sy(m.point.y), &ink, 1, false, false);
+    }
     int followX = 0, followY = 0, followRadius = 0;
     // In exceptional crowds the fixed train also gets the final draw and hit-test priority.
     for (auto it = markers.rbegin(); it != markers.rend(); ++it) {
         const auto &m = *it;
         unsigned i = m.index;
         const auto &v = data.vehicles[i];
-        float size = fullSize * (m.path < 0 ? 1 : busSize);
+        float size = fullSize * layoutSize;
         int k = v.route, x = sx(m.point.x), y = sy(m.point.y);
         double direction = m.bearing;
         int64_t age = clockMs(now) - v.time;
@@ -959,10 +967,7 @@ void gesture(int px, int py, int pdx, int pdy, uint32_t now) {
         case WatchStation: selectStation(i); break;
         case RailStation: {
             closeDetail();
-            // Interchanges can appear on two route layers. Both use one station watch.
-            auto station = std::find_if(stationPlaces.begin(), stationPlaces.end(),
-                [&](int n) { return !strcmp(places[n].code, places[i].code); });
-            if (station != stationPlaces.end()) promptPlace = *station;
+            promptPlace = i;
             break;
         }
         case FollowTrain: zoom=std::max(2.f,zoom); followedId=selection; closeDetail(); replayAt=now;break;

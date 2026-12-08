@@ -7,6 +7,7 @@ import {
   routes,
   order,
   project,
+  mapStations,
   railBearing,
   railTransitions,
   confirmedRailStop,
@@ -15,7 +16,7 @@ import {
   freshMs,
 } from './model.mjs';
 import { Timetable, hhmm, stopTitle, serviceSeconds, journeySummary } from './timetable.mjs';
-import { BusPaths, vehicleView, placeVehicles } from './bus-layout.mjs';
+import { BusPaths, vehicleView, vehicleScale, placeVehicles } from './bus-layout.mjs';
 
 const $ = (id) => document.getElementById(id);
 const svg = $('map'),
@@ -278,7 +279,7 @@ const townLabels = [];
 let labelBoxes = [];
 const collides = (a, b) =>
   a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
-function place(name, point, dx, dy, major = false, station = false, railRoute = null, minZoom = 1, code) {
+function place(name, point, dx, dy, major = false, station = false, railRoutes = null, minZoom = 1, code) {
   const [x, y] = point;
   const dot = shape(
     station ? 'rect' : 'circle',
@@ -315,7 +316,7 @@ function place(name, point, dx, dy, major = false, station = false, railRoute = 
     el.onclick=open;
     el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}};
   }
-  townLabels.push({ label, dot, x, y, dx, dy, major, railRoute, minZoom });
+  townLabels.push({ label, dot, x, y, dx, dy, major, railRoutes, minZoom });
 }
 for (const [name, lon, lat, dx, dy, major] of positions)
   place(name, project([lon, lat], frame), dx, dy, major);
@@ -330,23 +331,13 @@ const stationNames = {
   CAK: 'Cark & Cartmel',
   RAV: 'Ravenglass',
 };
-for (const [key, line] of Object.entries(railways)) {
-  for (const s of line.stations) {
-    if (key === 'wcml' && (s.code === 'LAN' || s.code === 'OXN')) continue;
-    const hub = coastalHubs.has(s.code) || ['OXN', 'CAR', 'PNR'].includes(s.code);
-    const [dx, dy, major] = stationOffsets[s.code] || [5, -5, hub];
-    // Keep interchanges visible on the bus map. Small coastal stations appear on zoom or route selection.
-    place(
-      stationNames[s.code] || s.name,
-      s.point,
-      dx,
-      dy,
-      major,
-      true,
-      hub ? null : key,
-      key === 'coast' && !hub ? 2 : 1, s.code,
-    );
-  }
+const stations = mapStations(railways);
+for (const s of stations) {
+  const hub = coastalHubs.has(s.code) || ['OXN', 'CAR', 'PNR'].includes(s.code);
+  const [dx, dy, major] = stationOffsets[s.code] || [5, -5, hub];
+  // Keep the interchanges on the bus map. Smaller Coast stops appear on zoom or route selection.
+  place(stationNames[s.code] || s.name, s.point, dx, dy, major, true, hub ? null : s.routes,
+    s.routes.every(route => route === 'coast') && !hub ? 2 : 1, s.code);
 }
 function saveView() {
   saveSetting('lakes.view',{routes:[...selectedRoutes], zoom, cx, cy, fit:fitOnResize});
@@ -435,11 +426,11 @@ function viewport() {
   }
   labelBoxes = [];
   const matrixScale = matrix?.a || 1;
-  for (const { label, dot, x, y, dx, dy, railRoute, minZoom } of [...townLabels].sort(
+  for (const { label, dot, x, y, dx, dy, railRoutes, minZoom } of [...townLabels].sort(
     (a, b) => Number(b.major) - Number(a.major),
   )) {
     const visible =
-      (!railRoute || routeVisible(railRoute)) && (zoom >= minZoom || selectedRoutes.has(railRoute));
+      (!railRoutes || railRoutes.some(routeVisible)) && (zoom >= minZoom || railRoutes?.some(route => selectedRoutes.has(route)));
     dot.style.display = visible ? '' : 'none';
     if (!visible) {
       label.style.visibility = 'hidden';
@@ -807,7 +798,7 @@ function drawMarkers() {
   const currentFocus = document.activeElement?.dataset?.vehicle;
   markers.replaceChildren();
   const unit = 1 / (svg.getScreenCTM()?.a || 1);
-  const iconUnit = unit * Math.min(2.4, 1 + 0.35 * Math.log2(zoom));
+  const iconUnit = unit * vehicleScale(zoom);
   const positions = fixes.map(v => {
     const [x, y] = project(v.point, frame), rail = railways[v.route];
     if (rail) return { v, id: v.id, x, y, bearing: railBearing(v, [x, y], rail.track, rail.stations) };
@@ -822,6 +813,10 @@ function drawMarkers() {
   placeVehicles(positions, iconUnit, (x, y) =>
     Math.abs(x - cx) <= svg.clientWidth * unit / 2 && Math.abs(y - cy) <= svg.clientHeight * unit / 2);
   const occupied = [...labelBoxes, ...positions.map(m => m.box)];
+  for (const {v, x, y, leader} of positions) {
+    if (leader) shape('line', {x1: leader[0], y1: leader[1], x2: x, y2: y,
+      stroke: routes[v.route].colour, 'stroke-width': unit}, markers);
+  }
   let followedRing;
   for (const { v, x, y, bearing, size } of positions) {
     const drawUnit = iconUnit * size;
@@ -1132,13 +1127,12 @@ try { if (localStorage.getItem('lakes.theme') === 'dark') initialTheme = 'dark';
 const nextFrame = document.createElement('button'); nextFrame.textContent = 'Next frame';
 nextFrame.onclick = () => { if (replay) { runReplay(false); showFrame((frameIndex+1)%replay.frames.length); } };
 $('play').after(nextFrame);
-const stations=[...new Map(Object.values(railways).flatMap(line=>line.stations.map(s=>[s.code,{id:s.code,name:s.name,point:s.point}]))).values()];
 let following=null,lastDestination='',watchGeneration=0;
 function endFollow() {
   following=null; lastDestination=''; watchGeneration++;
   if(watch.station) { [cx,cy]=watch.station.point; fitOnResize=false; viewport(); }
 }
-const watch=watchPanel('lakes',stations,'WDM',document.querySelector('.lakes-surface'),()=>{endFollow();render();});
+const watch=watchPanel('lakes',stations.map(s => ({...s, id: s.code})), 'WDM',document.querySelector('.lakes-surface'),()=>{endFollow();render();});
 const settings = panelSettings({
   id:'lakes', name:'Lakes Transit', toolbar:$('lakes-toolbar'), status:$('map-status'), map:document.querySelector('.lakes-surface'),
   initialTheme, applyTheme(value) {

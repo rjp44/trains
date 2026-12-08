@@ -140,6 +140,12 @@ function overlap(a, b) {
   );
 }
 
+// A compact overview grows smoothly into the full-size close-up.
+export function vehicleScale(zoom) {
+  const stops = Math.log2(zoom);
+  return Math.min(2.4, 1 + 0.35 * stops) * Math.min(1, 0.8 + 0.1 * stops);
+}
+
 export function placeVehicles(markers, unit, inside) {
   // Locate fixed rail estimates first. Stable bus ordering makes repeated snapshots identical.
   const ordered = markers
@@ -153,12 +159,12 @@ export function placeVehicles(markers, unit, inside) {
     );
   const origins = new Map(ordered.map((m) => [m, [m.x, m.y, m.bearing]]));
   // At overview scale an entire short service can fit under a few full-size icons.
-  for (const busSize of [1, 0.82, 0.66, 0.52, 0.4]) {
+  for (const size of [1, 0.92, 0.85]) {
     let crowded = false;
     const occupied = [];
     for (const m of ordered) {
       [m.x, m.y, m.bearing] = origins.get(m);
-      m.size = m.path ? busSize : 1;
+      m.size = size;
       const iconUnit = unit * m.size;
       m.drawDistance = m.distance;
       m.box = footprint(m.x, m.y, m.bearing, iconUnit, !!m.path);
@@ -186,6 +192,27 @@ export function placeVehicles(markers, unit, inside) {
           }
         }
       }
+      // A short, crowded road can run out of slots. Leave a leader to the road
+      // and fan out only the buses which still overlap at the minimum readable size.
+      m.leader = null;
+      if (m.path && best && size === 0.85) {
+        const [ax, ay] = pointAt(m.path, m.drawDistance);
+        const keepVisible = inside(ax, ay);
+        for (const radius of [20, 32, 44, 56, 68]) {
+          for (let side = 0; side < 16 && best; side++) {
+            const angle = (m.bearing + 22.5 * side) * Math.PI / 180;
+            const x = ax + radius * iconUnit * Math.cos(angle);
+            const y = ay + radius * iconUnit * Math.sin(angle);
+            if (keepVisible && !inside(x, y)) continue;
+            const box = footprint(x, y, m.bearing, iconUnit, true);
+            const score = cost(box);
+            if (score >= best) continue;
+            Object.assign(m, {x, y, box, leader: [ax, ay]});
+            best = score;
+          }
+          if (!best) break;
+        }
+      }
       crowded ||= !!m.path && best > 0;
       occupied.push(m.box);
     }
@@ -199,7 +226,7 @@ export function placeVehicles(markers, unit, inside) {
     if (ordered[first].path && end - first > 1) {
       const slots = ordered
         .slice(first, end)
-        .map(({ x, y, bearing, box, drawDistance }) => ({ x, y, bearing, box, drawDistance }))
+        .map(({ x, y, bearing, box, drawDistance, leader }) => ({ x, y, bearing, box, drawDistance, leader }))
         .sort((a, b) => a.drawDistance - b.drawDistance);
       slots.forEach((slot, i) => Object.assign(ordered[first + i], slot));
     }

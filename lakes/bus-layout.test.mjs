@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BusPaths, vehicleView, makePath, placeVehicles, routeBearing } from './public/bus-layout.mjs';
+import { BusPaths, vehicleView, vehicleScale, makePath, placeVehicles, routeBearing } from './public/bus-layout.mjs';
 import { project, railBearing, visibleFixes } from './public/model.mjs';
 import { Timetable } from './public/timetable.mjs';
 
@@ -131,6 +131,24 @@ test('buses line up on their own paths at a rail crossing and keep trip order an
   assert.equal(result.find((m) => m.id === 'north').x, 135);
   const train = result.find((m) => m.id === 'train');
   assert.deepEqual([train.x, train.y, train.size], [135, 100, 1]);
+});
+
+test('overview icons stay comparable on crowded routes, including unmatched GPS fixes', () => {
+  const path = makePath([[0, 0], [8, 0]]);
+  const train = {id: 'train', x: 0, y: 0, bearing: 90};
+  const bus = {id: 'bus', x: 4, y: 0, bearing: 90, path, pathId: 0, distance: 4};
+  const unmatched = {id: 'unmatched', x: 90, y: 90};
+  for (const zoom of [1, 1.76, 4, 24]) {
+    const unit = vehicleScale(zoom);
+    const placed = placeVehicles([train, bus, unmatched].map(m => ({...m})), unit, inside);
+    assert.deepEqual(placed.map(m => m.size), [0.85, 0.85, 0.85]);
+    assert.ok(placed[1].leader);
+    assert.equal(placed[1].leader[1], 0);
+    assert.deepEqual([placed[0].x, placed[0].y], [0, 0]);
+    checkSpacing(placed);
+  }
+  assert.equal(vehicleScale(1), 0.8);
+  assert.equal(vehicleScale(4), 1.7);
 });
 
 test('all recorded bus journeys fit beside other vehicles at tablet and phone overview scales', () => {
