@@ -4,10 +4,13 @@ import base64
 import hashlib
 import json
 import os
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 FLASH_BYTES = 16 * 1024 * 1024
+BACKUP_BLOCK_BYTES = 1024
+READ_ATTEMPTS = 3
 BOARD = "crowpanel-p4-v1.2-rev1"
 # Offsets and maximum lengths for the four regions supplied by ESP-IDF.
 REGIONS = {
@@ -40,7 +43,8 @@ def read_kit(folder):
     return kit["version"], images
 
 
-def commission(tool, port, baud, images, backup_dir):
+@contextmanager
+def connect_tablet(tool, port, baud):
     with tool.detect_chip(port) as rom:
         if rom.CHIP_NAME != "ESP32-P4" or rom.secure_download_mode:
             raise ValueError("Expected an ESP32-P4 in normal download mode.")
@@ -52,20 +56,62 @@ def commission(tool, port, baud, images, backup_dir):
         tool.attach_flash(esp)
         if tool.detect_flash_size(esp) != "16MB":
             raise ValueError("This kit requires 16 MiB of flash.")
+        esp.flash_set_parameters(FLASH_BYTES)
         esp.change_baud(baud)
+        yield esp
+
+
+def read_backup(tool, session, port, baud, esp, mac):
+    original = bytearray()
+    for offset in range(0, FLASH_BYTES, BACKUP_BLOCK_BYTES):
+        size = min(BACKUP_BLOCK_BYTES, FLASH_BYTES - offset)
+        for attempt in range(1, READ_ATTEMPTS + 1):
+            try:
+                if esp is None:
+                    esp = session.enter_context(connect_tablet(tool, port, baud))
+                    if bytes(esp.read_mac()).hex() != mac:
+                        raise ValueError("A different tablet is connected. Start its backup separately.")
+                # A sub-sector request returns one data packet and its digest.
+                block = esp.read_flash(offset, size)
+                if len(block) != size:
+                    raise tool.FatalError(f"Expected {size} backup bytes, received {len(block)}.")
+                original.extend(block)
+                break
+            except (tool.FatalError, OSError) as error:
+                if attempt == READ_ATTEMPTS:
+                    raise ValueError(f"Backup failed at {offset:#010x} after {attempt} attempts: {error}") from error
+                print(f"Read failed at {offset:#010x}: {error} Reconnecting for attempt "
+                      f"{attempt + 1}/{READ_ATTEMPTS}.", flush=True)
+                # A failed stream may still be waiting for an acknowledgement.
+                session.close()
+                esp = None
+        if len(original) % (256 * 1024) == 0 or len(original) == FLASH_BYTES:
+            print(f"Backed up {len(original) // 1024:,} / {FLASH_BYTES // 1024:,} KiB", flush=True)
+    return esp, original
+
+
+def commission(tool, port, baud, images, backup_dir):
+    with ExitStack() as session:
+        esp = session.enter_context(connect_tablet(tool, port, baud))
         mac = bytes(esp.read_mac()).hex()
         backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup = backup_dir / f"{mac}-{stamp}.bin"
         print(f"Backing up 16 MiB to {backup}", flush=True)
-        original = tool.read_flash(esp, 0, FLASH_BYTES)
-        if len(original) != FLASH_BYTES:
-            raise ValueError("Incomplete factory backup.")
-        with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
-            out.write(original)
-            out.flush()
-            os.fsync(out.fileno())
-        tool.verify_flash(esp, [(0, str(backup))])
+        esp, original = read_backup(tool, session, port, baud, esp, mac)
+        partial = backup.with_suffix(".partial")
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(original)
+                out.flush()
+                os.fsync(out.fileno())
+            tool.verify_flash(esp, [(0, str(partial))])
+            if backup.exists():
+                raise FileExistsError(backup)
+            partial.replace(backup)
+        finally:
+            partial.unlink(missing_ok=True)
         for slot in (0x10000, 0x310000):
             if original[slot + 80:slot + 112].split(b"\0")[0] == b"transport_display":
                 raise ValueError("Transport Display already installed. Use Settings → Downloads for updates.")

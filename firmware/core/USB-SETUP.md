@@ -21,4 +21,6 @@ On Windows, use `.venv\Scripts\python.exe` and a port such as `COM4`. If automat
 
 The script checks the chip, flash size and security settings before writing. It makes a verified 16 MiB backup in `~/Traintimes-tablet-backups`, named with the board MAC and time. Use `--backup-dir PATH` to choose another directory. Keep backups private because they can contain saved settings. It clears factory settings, writes the four image regions, verifies them and restarts the tablet. For a tablet already running Transport Display, use **Settings → Downloads** to update it.
 
+If an older copy of the kit stops during backup with `Corrupt data, expected 0x1000 bytes`, replace its `flash-tablet.py` with the updated copy and rerun the command. You can keep the existing virtual environment and signed images. The updated script reads 1 KiB at a time, reports progress every 256 KiB and retries a dropped read at the same address. Keep the same tablet connected. At 115200 baud, allow at least 25 minutes for the backup. If all three attempts fail at one address, the script stops before erasing or writing flash.
+
 Join Wi-Fi on the tablet. The launcher opens **Downloads** when connected. Choose **Directory**, download an app, then tap **Open**. Repeat the same flash command for the next new tablet, changing the port if needed.
