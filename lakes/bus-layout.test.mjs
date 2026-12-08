@@ -7,16 +7,30 @@ import { Timetable } from './public/timetable.mjs';
 
 const read = (name) => JSON.parse(readFileSync(new URL('./public/data/' + name + '.json', import.meta.url)));
 const inside = () => true;
-function overlaps(a, b) {
-  return (
-    Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]) > 0.0001 &&
-    Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]) > 0.0001
-  );
+// Project the four corners of each rotated icon onto both vehicles' axes.
+function corners(m, unit) {
+  const a = (m.bearing ?? 90) * Math.PI / 180, fx = Math.sin(a), fy = -Math.cos(a);
+  const scale = unit * m.size, nose = m.path ? 2.5 : 0;
+  const l = m.path ? 19.3 : 19, w = m.path && vehicleView(m.bearing) === 'roof' ? 8.3 : 11.5;
+  return [[l,w],[l,-w],[-l,-w],[-l,w]].map(([along, side]) =>
+    [m.x + scale * ((along + nose) * fx + side * fy), m.y + scale * ((along + nose) * fy - side * fx)]);
 }
-function checkSpacing(markers) {
-  for (const [i, a] of markers.entries())
-    for (const b of markers.slice(0, i))
-      if (a.path || b.path) assert.ok(!overlaps(a.box, b.box), a.id + ' overlaps ' + b.id);
+function checkSpacing(markers, unit = 1) {
+  for (const [i, a] of markers.entries()) {
+    for (const b of markers.slice(0, i)) {
+      if (!a.path && !b.path) continue;
+      const ca = corners(a, unit), cb = corners(b, unit);
+      const clear = [a, b].some(m => {
+        const angle = (m.bearing ?? 90) * Math.PI / 180;
+        return [angle, angle + Math.PI / 2].some(t => {
+          const project = ([x,y]) => x * Math.sin(t) - y * Math.cos(t);
+          const pa = ca.map(project), pb = cb.map(project);
+          return Math.min(...pa) >= Math.max(...pb) - 0.0001 || Math.min(...pb) >= Math.max(...pa) - 0.0001;
+        });
+      });
+      assert.ok(clear, a.id + ' overlaps ' + b.id + ' at unit ' + unit);
+    }
+  }
 }
 
 test('journey direction survives a local zigzag and conflicting or absent GPS reports', () => {
@@ -133,6 +147,48 @@ test('buses line up on their own paths at a rail crossing and keep trip order an
   assert.deepEqual([train.x, train.y, train.size], [135, 100, 1]);
 });
 
+test('matched buses queue on the centreline and return to their reported progress as space opens', () => {
+  const path = makePath([[0,0], [220,0]]);
+  const buses = [90,91,92].map((distance,i) =>
+    ({id: String(i), x: distance, y: 3, path, pathId: 0, distance}));
+  const placed = placeVehicles(buses, 1, inside);
+  assert.deepEqual(placed.map(m => m.y), [0,0,0]);
+  assert.ok(placed[0].x < placed[1].x && placed[1].x < placed[2].x);
+  checkSpacing(placed);
+  const [single] = placeVehicles([placed[1]], 1, inside);
+  assert.deepEqual([single.x, single.y], [91,0]);
+  const close = placeVehicles(placed, 0.02, inside);
+  assert.deepEqual(close.map(m => m.x), [90,91,92]);
+});
+
+test('opposing services use their own left lane only when the shared road is full', () => {
+  for (const [dx,dy] of [[8,0], [0,8], [8,8], [-8,8]]) {
+    const forward = makePath([[0,0], [dx,dy]]), reverse = makePath([[dx,dy], [0,0]]);
+    const distance = Math.hypot(dx,dy)/2;
+    const raw = [forward,reverse].map((path,i) => ({path, pathId:i, id:String(i), x:dx/2, y:dy/2, distance}));
+    const result = placeVehicles(raw, 1, inside);
+    for (const m of result) {
+      const sign = m.path === forward ? 1 : -1;
+      assert.ok(Math.abs(m.x - dx/2 - sign * dy / (2*distance) * 12 * m.size) < 1e-6);
+      assert.ok(Math.abs(m.y - dy/2 + sign * dx / (2*distance) * 12 * m.size) < 1e-6);
+    }
+    assert.equal((result[0].bearing + 180) % 360, result[1].bearing);
+    checkSpacing(result);
+  }
+});
+
+test('overflow buses sharing a bend lie abreast on a common tangent', () => {
+  const path = makePath([[0,0], [4,0], [8,4]]);
+  const buses = [2,6].map((distance,i) => ({path, pathId:0, id:String(i), x:2, y:2, distance}));
+  const [a,b] = placeVehicles(buses, 1, inside);
+  assert.equal(a.drawDistance,b.drawDistance);
+  assert.equal(a.bearing,b.bearing);
+  const angle = a.bearing * Math.PI/180;
+  assert.ok(Math.abs((b.x-a.x) * Math.sin(angle) - (b.y-a.y) * Math.cos(angle)) < 1e-6);
+  assert.ok(-(b.x-a.x) * Math.cos(angle) - (b.y-a.y) * Math.sin(angle) > 0);
+  checkSpacing([a,b]);
+});
+
 test('overview icons stay comparable on crowded routes, including unmatched GPS fixes', () => {
   const path = makePath([[0, 0], [8, 0]]);
   const train = {id: 'train', x: 0, y: 0, bearing: 90};
@@ -142,10 +198,10 @@ test('overview icons stay comparable on crowded routes, including unmatched GPS 
     const unit = vehicleScale(zoom);
     const placed = placeVehicles([train, bus, unmatched].map(m => ({...m})), unit, inside);
     assert.deepEqual(placed.map(m => m.size), [0.85, 0.85, 0.85]);
-    assert.ok(placed[1].leader);
-    assert.equal(placed[1].leader[1], 0);
+    assert.ok(placed[1].y < 0 && placed[1].y >= -24 * 0.85 * unit - 1e-9);
+    assert.equal(placed[1].bearing, 90);
     assert.deepEqual([placed[0].x, placed[0].y], [0, 0]);
-    checkSpacing(placed);
+    checkSpacing(placed, unit);
   }
   assert.equal(vehicleScale(1), 0.8);
   assert.equal(vehicleScale(4), 1.7);
@@ -180,10 +236,21 @@ test('all recorded bus journeys fit beside other vehicles at tablet and phone ov
         unit,
         inside,
       );
-      checkSpacing(markers);
+      checkSpacing(markers, unit);
       for (const [i, m] of markers.entries()) {
-        if (!m.path) assert.deepEqual([m.x, m.y], [raw[i].x, raw[i].y]);
-        else assert.equal(m.bearing, routeBearing(m.path, m.drawDistance));
+        if (!m.path) {
+          assert.deepEqual([m.x, m.y], [raw[i].x, raw[i].y]);
+          continue;
+        }
+        assert.equal(m.bearing, routeBearing(m.path, m.drawDistance));
+        const end = m.path.findIndex((p,j) => j && p.distance >= m.drawDistance);
+        const a = m.path[end-1], b = m.path[end];
+        const t = (m.drawDistance - a.distance) / (b.distance - a.distance);
+        const dx = m.x - (a.x + t*(b.x-a.x)), dy = m.y - (a.y + t*(b.y-a.y));
+        const angle = m.bearing * Math.PI/180;
+        assert.ok(Math.abs(dx*Math.sin(angle) - dy*Math.cos(angle)) < 1e-6);
+        const left = (-dx*Math.cos(angle) - dy*Math.sin(angle)) / (unit*m.size);
+        assert.ok([0,12,24].some(lane => Math.abs(left - lane) < 1e-6), m.id + ' far from its road');
       }
     }
   }

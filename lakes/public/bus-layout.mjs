@@ -118,26 +118,88 @@ export function vehicleView(bearing) {
 }
 export { vehicleView as busView };
 
-// Include the white outline and nose chevron of the rotated sprite in its footprint.
-function footprint(x, y, bearing, unit, bus) {
-  const a = ((bearing ?? 90) * Math.PI) / 180;
-  const s = Math.abs(Math.sin(a)),
-    c = Math.abs(Math.cos(a));
-  const halfHeight = bus && vehicleView(bearing) === 'roof' ? 7.3 : 10.5;
-  const halfLength = bus ? 18.3 : 18;
-  if (bus) {
-    x += 2.5 * Math.sin(a) * unit;
-    y -= 2.5 * Math.cos(a) * unit;
-  }
-  const w = (halfLength * s + halfHeight * c + 1) * unit,
-    h = (halfLength * c + halfHeight * s + 1) * unit;
-  return [x - w, y - h, 2 * w, 2 * h];
+// Map Y increases south. For a forward vector (fx, fy), (fy, -fx) points left.
+const halfLane = 12;
+function slot(x, y, bearing, distance, path, unit, lane = 0) {
+  const a = (Number.isFinite(bearing) && bearing >= 0 ? bearing : 90) * Math.PI / 180;
+  const fx = Math.sin(a), fy = -Math.cos(a);
+  x += lane * unit * fy;
+  y -= lane * unit * fx;
+  // The bus outline includes a chevron ahead of its centre.
+  const cx = x + (path ? 2.5 * unit * fx : 0), cy = y + (path ? 2.5 * unit * fy : 0);
+  const length = (path ? 19.3 : 19) * unit;
+  const width = (path && vehicleView(bearing) === 'roof' ? 8.3 : 11.5) * unit;
+  const w = length * Math.abs(fx) + width * Math.abs(fy);
+  const h = length * Math.abs(fy) + width * Math.abs(fx);
+  return {x, y, bearing, drawDistance: distance, lane, path, fx, fy, cx, cy, length, width,
+    box: [cx - w, cy - h, 2 * w, 2 * h]};
 }
-function overlap(a, b) {
-  return (
-    Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) *
-    Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]))
-  );
+
+// Test the two long and two short axes. Diagonal buses can sit alongside one another
+// even when the screen-aligned rectangles around them overlap.
+function penetration(a, b) {
+  if (a.box[0] + a.box[2] <= b.box[0] || b.box[0] + b.box[2] <= a.box[0] ||
+      a.box[1] + a.box[3] <= b.box[1] || b.box[1] + b.box[3] <= a.box[1]) return 0;
+  const dx = a.cx - b.cx, dy = a.cy - b.cy;
+  const c = Math.abs(a.fx * b.fx + a.fy * b.fy), s = Math.abs(a.fx * b.fy - a.fy * b.fx);
+  return Math.max(0, Math.min(
+    a.length + b.length * c + b.width * s - Math.abs(dx * a.fx + dy * a.fy),
+    a.width + b.length * s + b.width * c - Math.abs(dx * a.fy - dy * a.fx),
+    b.length + a.length * c + a.width * s - Math.abs(dx * b.fx + dy * b.fy),
+    b.width + a.length * s + a.width * c - Math.abs(dx * b.fy - dy * b.fx)));
+}
+
+function placeBus(marker, occupied, unit, inside, allowLanes) {
+  const {path, distance} = marker;
+  const length = path.at(-1).distance;
+  let best = slot(...pointAt(path, distance), routeBearing(path, distance), distance, path, unit);
+  const cost = (candidate, omit) => occupied.reduce((n, other) =>
+    n + (other === omit ? 0 : penetration(candidate, other)), 0);
+  let score = cost(best);
+  if (!score || !inside(best.x, best.y)) return best;
+
+  function tryDistance(d, lane) {
+    const [x, y] = pointAt(path, d);
+    const candidate = slot(x, y, routeBearing(path, d), d, path, unit, lane);
+    if (!inside(candidate.x, candidate.y)) return false;
+    const error = cost(candidate);
+    if (lane === halfLane && error) {
+      // Split an opposing pair across the road together, checking both new positions.
+      for (const other of occupied) {
+        if (!other.path || other.lane || candidate.fx * other.fx + candidate.fy * other.fy > -0.92 ||
+            Math.abs((other.x - x) * candidate.fy - (other.y - y) * candidate.fx) > 4 * unit ||
+            !penetration(candidate, other)) continue;
+        const shifted = slot(other.x, other.y, other.bearing, other.drawDistance, other.path, unit, halfLane);
+        if (!inside(shifted.x, shifted.y) || penetration(shifted, candidate) ||
+            cost(candidate, other) || cost(shifted, other)) continue;
+        Object.assign(other, shifted);
+        best = candidate;
+        return true;
+      }
+    }
+    if (error < score) { best = candidate; score = error; }
+    return error === 0;
+  }
+
+  const step = 3 * unit;
+  // Exhaust the centreline before using a parallel lane. Always start at the observation.
+  for (const lane of allowLanes ? [0, halfLane, 2 * halfLane] : [0]) {
+    if (lane === halfLane) {
+      // On a bend, using the same point on the trace gives two abreast buses exactly the same heading.
+      const neighbours = occupied.filter(other => other.path === path && !other.lane &&
+        Math.abs(other.drawDistance - distance) <= 2 * other.length)
+        .sort((a, b) => Math.abs(a.drawDistance - distance) - Math.abs(b.drawDistance - distance));
+      for (const other of neighbours) {
+        if (tryDistance(other.drawDistance, 2 * halfLane)) return best;
+      }
+    }
+    if (tryDistance(distance, lane)) return best;
+    for (let delta = step; delta - step < Math.max(distance, length - distance); delta += step) {
+      if (delta - step < distance && tryDistance(Math.max(0, distance - delta), lane)) return best;
+      if (delta - step < length - distance && tryDistance(Math.min(length, distance + delta), lane)) return best;
+    }
+  }
+  return best;
 }
 
 // A compact overview grows smoothly into the full-size close-up.
@@ -147,88 +209,39 @@ export function vehicleScale(zoom) {
 }
 
 export function placeVehicles(markers, unit, inside) {
-  // Locate fixed rail estimates first. Stable bus ordering makes repeated snapshots identical.
+  // Short directed paths have fewer possible slots. Place them first after all fixed positions.
   const ordered = markers
     .slice()
     .sort(
       (a, b) =>
         Number(!!a.path) - Number(!!b.path) ||
+        (a.path?.at(-1).distance ?? 0) - (b.path?.at(-1).distance ?? 0) ||
         (a.pathId ?? -1) - (b.pathId ?? -1) ||
         a.distance - b.distance ||
         (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
-  const origins = new Map(ordered.map((m) => [m, [m.x, m.y, m.bearing]]));
-  // At overview scale an entire short service can fit under a few full-size icons.
+  let slots;
   for (const size of [1, 0.92, 0.85]) {
+    slots = [];
     let crowded = false;
-    const occupied = [];
     for (const m of ordered) {
-      [m.x, m.y, m.bearing] = origins.get(m);
+      const placed = m.path ? placeBus(m, slots, unit * size, inside, size === 0.85)
+        : slot(m.x, m.y, m.bearing, m.distance, null, unit * size);
+      if (m.path && inside(placed.x, placed.y) && slots.some(other => penetration(placed, other))) crowded = true;
       m.size = size;
-      const iconUnit = unit * m.size;
-      m.drawDistance = m.distance;
-      m.box = footprint(m.x, m.y, m.bearing, iconUnit, !!m.path);
-      const cost = (box) => occupied.reduce((sum, other) => sum + overlap(box, other), 0);
-      let best = cost(m.box);
-      if (best && m.path) {
-        const length = m.path.at(-1).distance;
-        const keepVisible = inside(m.x, m.y);
-        const step = 3 * iconUnit;
-        const limit = Math.max(m.distance, length - m.distance);
-        for (let delta = 0; delta < limit + step && best > 0; delta += step) {
-          for (const sign of delta ? [-1, 1] : [1]) {
-            const target = m.distance + sign * delta;
-            if (target <= -step || target >= length + step) continue;
-            const d = clamp(target, 0, length);
-            const [x, y] = pointAt(m.path, d);
-            if (keepVisible && !inside(x, y)) continue;
-            const bearing = routeBearing(m.path, d),
-              box = footprint(x, y, bearing, iconUnit, true);
-            const score = cost(box);
-            if (score >= best) continue;
-            Object.assign(m, { x, y, bearing, box, drawDistance: d });
-            best = score;
-            if (!best) break;
-          }
-        }
-      }
-      // A short, crowded road can run out of slots. Leave a leader to the road
-      // and fan out only the buses which still overlap at the minimum readable size.
-      m.leader = null;
-      if (m.path && best && size === 0.85) {
-        const [ax, ay] = pointAt(m.path, m.drawDistance);
-        const keepVisible = inside(ax, ay);
-        for (const radius of [20, 32, 44, 56, 68]) {
-          for (let side = 0; side < 16 && best; side++) {
-            const angle = (m.bearing + 22.5 * side) * Math.PI / 180;
-            const x = ax + radius * iconUnit * Math.cos(angle);
-            const y = ay + radius * iconUnit * Math.sin(angle);
-            if (keepVisible && !inside(x, y)) continue;
-            const box = footprint(x, y, m.bearing, iconUnit, true);
-            const score = cost(box);
-            if (score >= best) continue;
-            Object.assign(m, {x, y, box, leader: [ax, ay]});
-            best = score;
-          }
-          if (!best) break;
-        }
-      }
-      crowded ||= !!m.path && best > 0;
-      occupied.push(m.box);
+      slots.push(placed);
     }
     if (!crowded) break;
   }
-  // Two close buses can find free spaces on opposite sides. Give those spaces back
-  // in journey order, keeping each route's footprints and all fixed rail positions.
+  // The search can find a space behind an earlier bus. Assign the final positions
+  // in journey order, including each position's heading and hit box.
   for (let first = 0; first < ordered.length; ) {
     let end = first + 1;
     while (end < ordered.length && ordered[end].path === ordered[first].path) ++end;
-    if (ordered[first].path && end - first > 1) {
-      const slots = ordered
-        .slice(first, end)
-        .map(({ x, y, bearing, box, drawDistance, leader }) => ({ x, y, bearing, box, drawDistance, leader }))
-        .sort((a, b) => a.drawDistance - b.drawDistance);
-      slots.forEach((slot, i) => Object.assign(ordered[first + i], slot));
+    const group = slots.slice(first, end);
+    if (ordered[first].path) group.sort((a, b) => a.drawDistance - b.drawDistance);
+    for (const [i, {x, y, bearing, box, drawDistance}] of group.entries()) {
+      Object.assign(ordered[first + i], {x, y, bearing, box, drawDistance});
     }
     first = end;
   }

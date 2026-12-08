@@ -51,11 +51,22 @@ int main() {
     {
         const Vertex road[] = {{0, 0, 0}, {64, 0, 8}};
         const std::vector<Path> shortRoad{{road, 2}};
-        const float unit = .85f * vehicleScale(1);
-        const Box train = footprint({0, 0}, 90, unit, false);
-        Marker bus{1, {4, 0}, 90, 0, 4};
-        assert(place(bus, shortRoad, {train}, unit, [](Point) { return true; }, 24, true));
-        assert(bus.offset && bus.anchor.y == 0 && !overlap(train, bus.box));
+        std::vector<Marker> crowd{{0, {0,0}, 90, -1, 0}, {1, {4,4}, 90, 0, 4}};
+        const auto inside = [](Point) { return true; };
+        const float size = layout(crowd, shortRoad, vehicleScale(1), inside, 24);
+        assert(size == .85f && crowd[1].bearing == 90 && crowd[1].point.y < 0);
+        assert(crowd[1].point.y >= -24 * vehicleScale(1) * size - .001f);
+        std::vector<Marker> single{{1, {4,4}, 90, 0, 4}};
+        assert(layout(single, shortRoad, 1, inside, 24) == 1);
+        assert(single[0].point.x == 4 && single[0].point.y == 0);
+
+        const Vertex reverse[] = {{64, 0, 0}, {0, 0, 8}};
+        const std::vector<Path> directions{{road, 2}, {reverse, 2}};
+        std::vector<Marker> opposing{{0, {4,0}, 90, 0, 4}, {1, {4,0}, 270, 1, 4}};
+        layout(opposing, directions, 1, inside, 24);
+        assert(opposing[0].point.y < 0 && opposing[1].point.y > 0);
+        assert(std::abs(opposing[0].point.y + opposing[1].point.y) < .001f);
+        assert(opposing[0].bearing == 90 && opposing[1].bearing == 270);
     }
 
     const Vertex zigzag[] = {{0, 96, 0}, {0, 8, 11}, {8, 8, 12}, {8, 0, 13}, {0, 0, 14}, {0, -96, 26}};
@@ -68,13 +79,8 @@ int main() {
                                 {2, {135, 100}, 90, 0, 135},
                                 {3, {136, 100}, 90, 0, 136},
                                 {4, {135, 101}, 0, 1, 149}};
-    std::vector<Box> occupied;
-    for (auto &m : markers) {
-        bool fits = place(m, paths, occupied, 1.f, [](Point) { return true; });
-        assert(fits);
-        occupied.push_back(m.box);
-    }
-    restoreOrder(markers);
+    const float size = layout(markers, paths, 1.f, [](Point) { return true; }, 24);
+    assert(size == 1);
     assert(markers[0].point.x == 135 && markers[0].point.y == 100);
     assert(markers[1].point.x < markers[2].point.x && markers[2].point.x < markers[3].point.x);
     for (unsigned i = 0; i < markers.size(); ++i) {
@@ -83,7 +89,11 @@ int main() {
             assert(markers[i].point.y == 100);
         if (markers[i].path == 1)
             assert(markers[i].point.x == 135);
-        for (unsigned j = 0; j < i; ++j)
-            assert(overlap(markers[i].box, markers[j].box) == 0);
+        const auto &m = markers[i];
+        for (unsigned j = 0; j < i; ++j) {
+            const auto &v = markers[j];
+            assert(!penetration(slot(m.point, m.bearing, m.drawDistance, m.path, size, 0, 24),
+                                slot(v.point, v.bearing, v.drawDistance, v.path, size, 0, 24)));
+        }
     }
 }

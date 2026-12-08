@@ -407,40 +407,25 @@ void vehicles(uint32_t now) {
         if ((!visible(k) && v.id!=followedId) || age >= 600000 || age < -60000)
             continue;
         count++;
-        int x = sx(v.x), y = sy(v.y);
+        const auto point = v.path >= 0 ? bus::pointAt(busPaths[v.path], v.along) : bus::Point{float(v.x), float(v.y)};
+        int x = sx(point.x), y = sy(point.y);
         if (x < -20 || x > W + 20 || y < top - 10 || y > bottom + 10)
             continue;
         float direction = k >= 8 ? railAngle(v) : v.path >= 0 ? bus::bearing(busPaths[v.path], v.along) : v.bearing;
-        markers.push_back({i, {float(v.x), float(v.y)}, direction, v.path, v.along});
+        markers.push_back({i, point, direction, v.path, v.along});
     }
     std::sort(markers.begin(), markers.end(), [&](const auto &a, const auto &b) {
+        const float al = a.path < 0 ? 0 : busPaths[a.path].length(), bl = b.path < 0 ? 0 : busPaths[b.path].length();
+        if (al != bl) return al < bl;
         return std::tie(a.path, a.distance, data.vehicles[a.index].id) < std::tie(b.path, b.distance, data.vehicles[b.index].id);
     });
     const float unit = fullSize * (48.f / 44) / scale;
-    std::vector<bus::Box> footprints;
     auto inside = [&](bus::Point p) { return sx(p.x) >= 0 && sx(p.x) < W && sy(p.y) >= top && sy(p.y) < bottom; };
-    const auto anchors = markers;
-    float layoutSize = 1;
-    for (float factor : {1.f, .92f, .85f}) {
-        layoutSize = factor;
-        markers = anchors;
-        footprints.clear();
-        bool crowded = false;
-        for (auto &m : markers) {
-            if (!bus::place(m, busPaths, footprints, unit * factor, inside, spriteCount, factor == .85f)) crowded = true;
-            footprints.push_back(m.box);
-        }
-        if (!crowded) break;
-    }
-    for (const auto box : footprints) {
+    const float layoutSize = bus::layout(markers, busPaths, unit, inside, spriteCount);
+    for (const auto &m : markers) {
+        const auto box = m.box;
         int left = sx(box.x), up = sy(box.y);
         occupied.push_back({left, up, sx(box.x + box.w) - left + 1, sy(box.y + box.h) - up + 1});
-    }
-    bus::restoreOrder(markers);
-    for (const auto &m : markers) {
-        if (!m.offset) continue;
-        const auto ink = color(routes[data.vehicles[m.index].route].rgb);
-        track(sx(m.anchor.x), sy(m.anchor.y), sx(m.point.x), sy(m.point.y), &ink, 1, false, false);
     }
     int followX = 0, followY = 0, followRadius = 0;
     // In exceptional crowds the fixed train also gets the final draw and hit-test priority.

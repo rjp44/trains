@@ -813,10 +813,6 @@ function drawMarkers() {
   placeVehicles(positions, iconUnit, (x, y) =>
     Math.abs(x - cx) <= svg.clientWidth * unit / 2 && Math.abs(y - cy) <= svg.clientHeight * unit / 2);
   const occupied = [...labelBoxes, ...positions.map(m => m.box)];
-  for (const {v, x, y, leader} of positions) {
-    if (leader) shape('line', {x1: leader[0], y1: leader[1], x2: x, y2: y,
-      stroke: routes[v.route].colour, 'stroke-width': unit}, markers);
-  }
   let followedRing;
   for (const { v, x, y, bearing, size } of positions) {
     const drawUnit = iconUnit * size;

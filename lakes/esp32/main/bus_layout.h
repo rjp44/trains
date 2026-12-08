@@ -109,21 +109,47 @@ inline float vehicleScale(float zoom) {
 struct Box {
     float x, y, w, h;
 };
-inline Box footprint(Point p, float heading, float unit, bool bus, unsigned spriteCount = 13) {
-    float a = (heading < 0 ? 90 : heading) * radians;
-    float s = std::abs(std::sin(a)), c = std::abs(std::cos(a));
-    float halfHeight = bus && vehicleView(heading, spriteCount) == View::Roof ? 7.3f : 10.5f;
-    float halfLength = bus ? 18.3f : 18.f;
-    if (bus) {
-        p.x += 2.5f * std::sin(a) * unit;
-        p.y -= 2.5f * std::cos(a) * unit;
-    }
-    float w = (halfLength * s + halfHeight * c + 1) * unit, h = (halfLength * c + halfHeight * s + 1) * unit;
-    return {p.x - w, p.y - h, 2 * w, 2 * h};
+// A displayed slot and its oriented collision rectangle. Map Y increases south.
+struct Slot {
+    Point point;
+    float bearing, distance, lane;
+    int path;
+    Point forward, centre;
+    float length, width; // Half-extents, including the white outline.
+    Box box;
+};
+constexpr float halfLane = 12.f;
+inline Slot slot(Point p, float heading, float distance, int path, float unit, float lane, unsigned frames) {
+    const float a = (heading >= 0 ? heading : 90) * radians;
+    const Point f{std::sin(a), -std::cos(a)};
+    p.x += lane * unit * f.y;
+    p.y -= lane * unit * f.x;
+    const float nose = path >= 0 ? 2.5f * unit : 0.f;
+    const Point centre{p.x + nose * f.x, p.y + nose * f.y};
+    const float length = (path >= 0 ? 19.3f : 19.f) * unit;
+    const float width = (path >= 0 && vehicleView(heading, frames) == View::Roof ? 8.3f : 11.5f) * unit;
+    const float w = length * std::abs(f.x) + width * std::abs(f.y);
+    const float h = length * std::abs(f.y) + width * std::abs(f.x);
+    return {p, heading, distance, lane, path, f, centre, length, width, {centre.x-w, centre.y-h, 2*w, 2*h}};
 }
-inline float overlap(Box a, Box b) {
-    return std::max(0.f, std::min(a.x + a.w, b.x + b.w) - std::max(a.x, b.x)) *
-           std::max(0.f, std::min(a.y + a.h, b.y + b.h) - std::max(a.y, b.y));
+// Test the two long and two short axes of the rotated icons.
+inline float penetration(const Slot &a, const Slot &b) {
+    if (a.box.x + a.box.w <= b.box.x || b.box.x + b.box.w <= a.box.x ||
+        a.box.y + a.box.h <= b.box.y || b.box.y + b.box.h <= a.box.y) return 0;
+    const float dx = a.centre.x - b.centre.x, dy = a.centre.y - b.centre.y;
+    const auto f = a.forward, g = b.forward;
+    const float c = std::abs(f.x*g.x + f.y*g.y), s = std::abs(f.x*g.y - f.y*g.x);
+    return std::max(0.f, std::min({
+        a.length + b.length*c + b.width*s - std::abs(dx*f.x + dy*f.y),
+        a.width + b.length*s + b.width*c - std::abs(dx*f.y - dy*f.x),
+        b.length + a.length*c + a.width*s - std::abs(dx*g.x + dy*g.y),
+        b.width + a.length*s + a.width*c - std::abs(dx*g.y - dy*g.x)}));
+}
+inline float cost(const Slot &candidate, const std::vector<Slot> &occupied, const Slot *omit = nullptr) {
+    float score = 0;
+    for (const auto &other : occupied)
+        if (&other != omit) score += penetration(candidate, other);
+    return score;
 }
 struct Marker {
     unsigned index;
@@ -133,94 +159,91 @@ struct Marker {
     float distance;
     Box box{};
     float drawDistance{};
-    bool offset = false;
-    Point anchor{};
 };
 template <class Inside>
-bool place(Marker &m, const std::vector<Path> &paths, const std::vector<Box> &occupied, float unit,
-           Inside inside, unsigned spriteCount = 13, bool fanOut = false) {
-    auto cost = [&](Box b) {
-        float sum = 0;
-        for (const auto other : occupied)
-            sum += overlap(b, other);
-        return sum;
-    };
-    m.box = footprint(m.point, m.bearing, unit, m.path >= 0, spriteCount);
-    m.drawDistance = m.distance;
-    float best = cost(m.box);
-    if (best == 0 || m.path < 0)
-        return true;
-    auto path = paths[m.path];
-    const bool keepVisible = inside(m.point);
-    const float step = 3 * unit, length = path.length();
-    const float limit = std::max(m.distance, length - m.distance);
-    for (float delta = 0; delta < limit + step; delta += step) {
-        for (int sign : {-1, 1}) {
-            if (!delta && sign < 0)
-                continue;
-            float d = m.distance + sign * delta;
-            if (d <= -step || d >= length + step)
-                continue;
-            d = std::clamp(d, 0.f, length);
-            Point p = pointAt(path, d);
-            if (keepVisible && !inside(p))
-                continue;
-            float direction = bearing(path, d);
-            Box candidate = footprint(p, direction, unit, true, spriteCount);
-            float score = cost(candidate);
-            if (score >= best)
-                continue;
-            m.point = p;
-            m.bearing = direction;
-            m.box = candidate;
-            m.drawDistance = d;
-            best = score;
-            if (best == 0)
+Slot placeBus(const Marker &m, Path path, std::vector<Slot> &occupied, float unit,
+              Inside inside, unsigned frames, bool allowLanes) {
+    Slot best = slot(pointAt(path, m.distance), bearing(path, m.distance), m.distance, m.path, unit, 0, frames);
+    float score = cost(best, occupied);
+    if (!score || !inside(best.point)) return best;
+
+    auto tryDistance = [&](float d, float lane) {
+        const Point anchor = pointAt(path, d);
+        const auto candidate = slot(anchor, bearing(path, d), d, m.path, unit, lane, frames);
+        if (!inside(candidate.point)) return false;
+        const float error = cost(candidate, occupied);
+        if (lane == halfLane && error) {
+            // Split an opposing pair together. An unrelated crossing keeps its own position.
+            for (auto &other : occupied) {
+                const auto f = candidate.forward;
+                if (other.path < 0 || other.lane || f.x*other.forward.x + f.y*other.forward.y > -.92f ||
+                    std::abs((other.point.x - anchor.x)*f.y - (other.point.y - anchor.y)*f.x) > 4*unit || !penetration(candidate, other)) continue;
+                auto shifted = slot(other.point, other.bearing, other.distance, other.path, unit, halfLane, frames);
+                if (!inside(shifted.point) || penetration(shifted, candidate) ||
+                    cost(candidate, occupied, &other) || cost(shifted, occupied, &other)) continue;
+                other = shifted;
+                best = candidate;
                 return true;
-        }
-    }
-    if (fanOut) {
-        m.anchor = pointAt(path, m.drawDistance);
-        const bool anchorVisible = inside(m.anchor);
-        for (float radius : {20.f, 32.f, 44.f, 56.f, 68.f}) {
-            for (int side = 0; side < 16; ++side) {
-                const float angle = (m.bearing + 22.5 * side) * radians;
-                Point p{m.anchor.x + radius * unit * std::cos(angle), m.anchor.y + radius * unit * std::sin(angle)};
-                if (anchorVisible && !inside(p)) continue;
-                auto box = footprint(p, m.bearing, unit, true, spriteCount);
-                const float score = cost(box);
-                if (score >= best) continue;
-                m.point = p;
-                m.box = box;
-                m.offset = true;
-                best = score;
-                if (!best) return true;
             }
         }
+        if (error < score) { best = candidate; score = error; }
+        return error == 0;
+    };
+    const float step = 3 * unit, length = path.length();
+    for (float lane : {0.f, halfLane, 2*halfLane}) {
+        if (lane && !allowLanes) break;
+        if (lane == halfLane) {
+            std::vector<float> neighbours;
+            for (const auto &other : occupied)
+                if (other.path == m.path && !other.lane && std::abs(other.distance - m.distance) <= 2 * other.length)
+                    neighbours.push_back(other.distance);
+            std::stable_sort(neighbours.begin(), neighbours.end(), [&](float a, float b) {
+                return std::abs(a-m.distance) < std::abs(b-m.distance);
+            });
+            for (float d : neighbours)
+                if (tryDistance(d, 2*halfLane)) return best;
+        }
+        if (tryDistance(m.distance, lane)) return best;
+        for (float delta = step; delta-step < std::max(m.distance, length-m.distance); delta += step) {
+            if (delta-step < m.distance && tryDistance(std::max(0.f, m.distance-delta), lane)) return best;
+            if (delta-step < length-m.distance && tryDistance(std::min(length, m.distance+delta), lane)) return best;
+        }
     }
-    return false;
+    return best;
 }
-// Markers arrive in path/progress order. Assign the occupied slots in that order too.
-inline void restoreOrder(std::vector<Marker> &markers) {
-    for (auto first = markers.begin(); first != markers.end();) {
-        auto end =
-            std::find_if(first + 1, markers.end(), [&](const auto &m) { return m.path != first->path; });
-        if (first->path >= 0 && end - first > 1) {
-            std::vector<Marker> slots(first, end);
-            std::stable_sort(slots.begin(), slots.end(),
-                             [](const auto &a, const auto &b) { return a.drawDistance < b.drawDistance; });
-            auto marker = first;
-            for (const auto &slot : slots) {
-                marker->point = slot.point;
-                marker->bearing = slot.bearing;
-                marker->box = slot.box;
-                marker->offset = slot.offset;
-                marker->anchor = slot.anchor;
-                marker->drawDistance = slot.drawDistance;
-                ++marker;
-            }
+// Input order is fixed positions first, then directed path and journey progress.
+template <class Inside>
+float layout(std::vector<Marker> &markers, const std::vector<Path> &paths, float unit, Inside inside, unsigned frames) {
+    std::vector<Slot> slots;
+    slots.reserve(markers.size());
+    float size = 1;
+    for (float factor : {1.f, .92f, .85f}) {
+        size = factor;
+        slots.clear();
+        bool crowded = false;
+        for (const auto &m : markers) {
+            const auto placed = m.path >= 0 ? placeBus(m, paths[m.path], slots, unit*size, inside, frames, size == .85f)
+                                            : slot(m.point, m.bearing, m.distance, -1, unit*size, 0, frames);
+            if (placed.path >= 0 && inside(placed.point) && cost(placed, slots)) crowded = true;
+            slots.push_back(placed);
+        }
+        if (!crowded) break;
+    }
+    // A slot found behind a neighbour goes to the earlier bus in the queue.
+    for (size_t first = 0; first < markers.size();) {
+        size_t end = first + 1;
+        while (end < markers.size() && markers[end].path == markers[first].path) ++end;
+        if (markers[first].path >= 0)
+            std::stable_sort(slots.begin()+first, slots.begin()+end,
+                             [](const Slot &a, const Slot &b) { return a.distance < b.distance; });
+        for (size_t i = first; i < end; ++i) {
+            markers[i].point = slots[i].point;
+            markers[i].bearing = slots[i].bearing;
+            markers[i].box = slots[i].box;
+            markers[i].drawDistance = slots[i].distance;
         }
         first = end;
     }
+    return size;
 }
 } // namespace lakes::bus
