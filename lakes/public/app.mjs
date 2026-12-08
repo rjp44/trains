@@ -756,11 +756,12 @@ function detail() {
     if (rail) {
       body.append(watchAction('Follow',()=>{
         watchGeneration++; following=v.id; zoom=Math.max(2,zoom); dismissDetail(false); if(recorded()) runReplay(true); render();
-      }),text('h3', 'Rail position estimate'));
+      }),text('h3', v.precision === 'Last reported location' ? v.precision : 'Rail position estimate'));
       const list = text('div', '', 'schedule-list journey-list');
       body.append(list);
       journeyRow(list, v.last || 'Unavailable', v.lastTime || '—', 'Last reported');
-      journeyRow(list, v.next || 'Unavailable', v.nextTime || '—', 'Next station');
+      if (v.next || v.precision !== 'Last reported location')
+        journeyRow(list, v.next || 'Unavailable', v.nextTime || '—', 'Next station');
     } else drawJourney(body, v, trip, now);
   }
   const list = body.querySelector('.schedule-list');
@@ -969,6 +970,9 @@ function render() {
         ? count + ' fix' + (count === 1 ? '' : 'es')
         : count + ' estimate' + (count === 1 ? '' : 's');
     if (stale) status += ' · ' + stale + ' stale';
+    if (kind === 'rail' && feed?.source === 'movements')
+      status = relevant.length + ' movement report' + (relevant.length === 1 ? '' : 's') +
+        (stale ? ' · ' + stale + ' stale' : '') + (feed.partial ? ' · partial coverage' : '');
     if (feed && now - feed.generated > freshMs) status = 'Delayed feed';
     if (!feed) status = 'Connecting…';
     if (fetchFailed || feed?.ok === false) status = 'Unavailable';

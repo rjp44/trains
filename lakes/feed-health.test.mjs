@@ -6,7 +6,11 @@ test('a successful Lakes response identifies the failing upstream and clears its
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T20:00:00Z') });
   t.mock.method(console, 'warn', () => {});
   let railResponse = () => new Response('{}', { status: 429, headers: { 'Retry-After': '90' } });
-  t.mock.method(globalThis, 'fetch', url => url.includes('railinfo') ? railResponse() : new Response('archive'));
+  t.mock.method(globalThis, 'fetch', url => {
+    const board = new URL(url).pathname.match(/^\/boards\/(\w+)$/);
+    if (board) return Response.json({ crs: board[1], movements: [] });
+    return url.includes('railinfo') ? railResponse() : new Response('archive');
+  });
   const snapshot = createVehicleFeed(() => ({ rows: [], updated: new Date().toISOString() }));
   async function rail() {
     t.mock.timers.tick(61_000);

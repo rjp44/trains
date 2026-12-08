@@ -1,6 +1,7 @@
 import busCoverage from './bus-coverage.json' with { type: 'json' };
 import railMap from './public/data/rail.json' with { type: 'json' };
-import { project, nearestRailSegment, railOperatorName } from './public/model.mjs';
+import { project, nearestRailSegment, railOperatorName, expireMs } from './public/model.mjs';
+import { createMovementFeed } from './rail-movements.mjs';
 
 export function busFixes(rows) {
   if (!Array.isArray(rows)) throw Error('Invalid BODS response');
@@ -145,6 +146,7 @@ export function railFixes(data) {
 }
 
 export function createVehicleFeed(readBusArchive) {
+  const movementFeed = createMovementFeed();
   const sources = {
     bus: {
       url: 'https://data.bus-data.dft.gov.uk/avl/download/bulk_archive',
@@ -161,7 +163,9 @@ export function createVehicleFeed(readBusArchive) {
       read: res => res.text(),
       decode(text) {
         const data = JSON.parse(text);
-        return { generated: Date.parse(data.generated_at), vehicles: railFixes(data) };
+        const vehicles = railFixes(data);
+        if (data.trains.length === 0) return movementFeed();
+        return { source: 'national', generated: Date.parse(data.generated_at), vehicles };
       },
     },
   };
@@ -190,7 +194,16 @@ export function createVehicleFeed(readBusArchive) {
         }
         const body = await read(res);
         failure = { kind: 'decode' };
-        entry.value = { ...(await decode(body)), ok: true, checked: Date.now() };
+        const decoded = await decode(body);
+        const now = Date.now();
+        if (decoded.source === 'movements') {
+          // Cached fallback results keep their original observation times, including during backoff.
+          const retained = decoded.failure && !decoded.vehicles.length ? entry.value : null;
+          const recent = (retained || decoded).vehicles.filter(v => now - v.time < expireMs);
+          entry.value = { ...decoded, source: retained?.source ?? decoded.source, vehicles: recent, checked: now };
+        } else {
+          entry.value = { ...decoded, ok: true, checked: now };
+        }
       } catch (error) {
         entry.value = {
           ...entry.value,
