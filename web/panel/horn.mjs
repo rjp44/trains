@@ -1,9 +1,14 @@
 import { readSetting, saveSetting } from './appearance.mjs';
+import { timeWindow, inWindow } from './time-window.mjs';
 
 export function trainSound() {
   let context, clip, pending = false, next = 0;
   let mode = readSetting('sound', 'off'),
     volume = readSetting('volume', 70);
+  const stored = readSetting('quietWindows');
+  const windows = Array.from({length: 3}, (_, i) => timeWindow(stored?.[i]));
+  let playing;
+  const quiet = (now = Date.now()) => windows.some(w => inWindow(w, now));
 
   function load() {
     clip ??= fetch(new URL('./train-horn.wav', import.meta.url))
@@ -25,12 +30,18 @@ export function trainSound() {
   }
   function audible(stops) {
     return !document.hidden && context?.state === 'running' && volume > 0 &&
-      (mode === 'all' || (mode === 'stops' && stops));
+      (mode === 'all' || (mode === 'stops' && stops)) && !quiet();
   }
   document.addEventListener('click', unlock);
   return {
     get mode() { return mode; },
     get volume() { return volume; },
+    quietWindow(i) { return windows[i]; },
+    setQuietWindow(i, value) {
+      windows[i] = timeWindow(value);
+      saveSetting('quietWindows', windows);
+      if (playing && quiet()) playing.stop();
+    },
     select(value) {
       mode = value;
       saveSetting('sound', mode);
@@ -61,6 +72,11 @@ export function trainSound() {
         gain.connect(context.destination);
         next = context.currentTime + buffer.duration;
         source.start();
+        playing = source;
+        source.onended = () => { if (playing === source) playing = undefined; };
+        const now = Date.now(), untilMinute = 60000 - now % 60000;
+        if (untilMinute < buffer.duration * 1000 && quiet(now + untilMinute))
+          source.stop(context.currentTime + untilMinute / 1000);
       } finally {
         pending = false;
       }

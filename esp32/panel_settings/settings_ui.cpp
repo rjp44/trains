@@ -256,6 +256,58 @@ void save() {
     if (!savePreferences())
         lv_label_set_text(notice, "Could not save settings.");
 }
+struct TimeInputs {
+    lv_obj_t *hour, *minute;
+    uint16_t value() const {
+        return lv_dropdown_get_selected(hour) * 60 + lv_dropdown_get_selected(minute);
+    }
+};
+struct WindowInputs {
+    lv_obj_t *enable;
+    TimeInputs from, to;
+};
+std::array<WindowInputs, maxQuietWindows> windowInputs;
+lv_obj_t *timePart(lv_obj_t *row, unsigned count, unsigned selected) {
+    auto *list = lv_dropdown_create(row);
+    std::string options;
+    for (unsigned i = 0; i < count; ++i) {
+        if (i) options += '\n';
+        if (i < 10) options += '0';
+        options += std::to_string(i);
+    }
+    lv_dropdown_set_options(list, options.c_str());
+    lv_dropdown_set_selected(list, selected);
+    lv_obj_set_width(list, 70);
+    return list;
+}
+TimeInputs timeInputs(lv_obj_t *row, const char *name, unsigned minutes) {
+    label(row, name);
+    auto *hour = timePart(row, 24, minutes / 60);
+    label(row, ":");
+    return {hour, timePart(row, 60, minutes % 60)};
+}
+void scheduleRow(const char *title, DailyWindow schedule, unsigned index) {
+    auto &fields = windowInputs[index];
+    fields.enable = lv_checkbox_create(content);
+    lv_checkbox_set_text(fields.enable, title);
+    lv_obj_set_style_pad_ver(fields.enable, 8, 0);
+    if (schedule.enabled) lv_obj_add_state(fields.enable, LV_STATE_CHECKED);
+    auto *row = group(content, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    fields.from = timeInputs(row, "From", schedule.from);
+    fields.to = timeInputs(row, "To", schedule.to);
+    for (auto *control : {fields.enable, fields.from.hour, fields.from.minute, fields.to.hour, fields.to.minute}) {
+        lv_obj_add_event_cb(control, [](lv_event_t *e) {
+            const auto index = value(e);
+            const auto &fields = windowInputs[index];
+            DailyWindow next{fields.from.value(), fields.to.value(),
+                             uint16_t(lv_obj_has_state(fields.enable, LV_STATE_CHECKED))};
+            if (page == Page::Display) setNightSchedule(next);
+            else setQuietWindow(index, next);
+            save();
+        }, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void *>(uintptr_t(index)));
+    }
+}
 void soundOrDisplay() {
     if (page == Page::Sound) {
         const char *names[] = {"Off", stopName, "All trains"};
@@ -296,6 +348,18 @@ void soundOrDisplay() {
         },
         LV_EVENT_VALUE_CHANGED, nullptr);
     lv_obj_add_event_cb(slider, [](lv_event_t *) { save(); }, LV_EVENT_RELEASED, nullptr);
+    if (page == Page::Display) {
+        scheduleRow("Dim backlight to 5% at night", nightSchedule(), 0);
+        auto *hint = label(content, "Touch anywhere for 5 minutes at normal brightness.");
+        lv_obj_set_width(hint, lv_pct(100));
+    } else {
+        label(content, "Quiet hours");
+        const auto windows = quietWindows();
+        for (unsigned i = 0; i < windows.size(); ++i) {
+            const auto title = "Window " + std::to_string(i + 1);
+            scheduleRow(title.c_str(), windows[i], i);
+        }
+    }
 }
 void render() {
     lv_obj_clean(overlay);

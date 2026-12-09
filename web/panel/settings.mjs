@@ -1,6 +1,7 @@
 import { mapAppearance, readSetting, saveSetting } from './appearance.mjs';
 import { downloads } from './downloads.mjs';
 import { trainSound } from './horn.mjs';
+import { timeWindow, inWindow } from './time-window.mjs';
 
 export function settingGroup(title, ...controls) {
   const section = document.createElement('section'),
@@ -151,6 +152,33 @@ export function panelSettings({
     };
     page.append(settingGroup(label, range, out));
   }
+  function scheduleRow(name, initial, change) {
+    const row = document.createElement('div');
+    row.className = 'settings-schedule';
+    const enable = document.createElement('input'), toggle = document.createElement('label');
+    enable.type = 'checkbox';
+    enable.checked = initial.enabled;
+    toggle.append(enable, name);
+    row.append(toggle);
+    function timeInput(caption, initialTime) {
+      const label = document.createElement('label'), input = document.createElement('input');
+      input.type = 'time';
+      input.value = initialTime;
+      input.setAttribute('aria-label', name + ' ' + caption.toLowerCase());
+      label.append(caption, input);
+      row.append(label);
+      return input;
+    }
+    const from = timeInput('From', initial.from), to = timeInput('To', initial.to);
+    let saved = initial;
+    row.onchange = () => {
+      from.value ||= saved.from;
+      to.value ||= saved.to;
+      saved = { enabled: enable.checked, from: from.value, to: to.value };
+      change(saved);
+    };
+    return row;
+  }
   const sound = trainSound();
   const soundChoice = choices(
     pages.Sound,
@@ -167,6 +195,9 @@ export function panelSettings({
   );
   soundChoice(sound.mode);
   slider(pages.Sound, 'Volume', 0, sound.volume, (value) => sound.level(value));
+  const quietRows = Array.from({length: 3}, (_, i) =>
+    scheduleRow('Window ' + (i + 1), sound.quietWindow(i), value => sound.setQuietWindow(i, value)));
+  pages.Sound.append(settingGroup('Quiet hours', ...quietRows));
 
   toolbar.classList.add('transport-toolbar');
   const gear = document.createElement('button'),
@@ -244,15 +275,38 @@ export function panelSettings({
   );
   theme.id = 'map-theme';
   theme.onclick = () => chooseTheme('toggle');
-  const brightness = Math.max(10, Math.min(100, Number(readSetting('brightness', 100)) || 100));
-  const dim = (n) => {
-    map.style.filter = n === 100 ? '' : 'brightness(' + n + '%)';
+  let brightness = Math.max(10, Math.min(100, Number(readSetting('brightness', 100)) || 100));
+  let night = timeWindow(readSetting('nightDim')), awakeUntil = 0;
+  const pointers = new Set();
+  const dim = () => {
+    const level = !pointers.size && performance.now() >= awakeUntil && inWindow(night) ? 5 : brightness;
+    map.style.filter = level === 100 ? '' : 'brightness(' + level + '%)';
   };
+  const wake = () => {
+    awakeUntil = performance.now() + 300000;
+    dim();
+  };
+  document.addEventListener('pointerdown', e => { pointers.add(e.pointerId); wake(); }, true);
+  for (const event of ['pointerup', 'pointercancel'])
+    window.addEventListener(event, e => { if (pointers.delete(e.pointerId)) wake(); }, true);
+  window.addEventListener('blur', () => { pointers.clear(); });
+  document.addEventListener('keydown', wake, true);
+  document.addEventListener('visibilitychange', dim);
+  setInterval(() => { if (!document.hidden && night.enabled) dim(); }, 1000);
   slider(pages.Display, 'Map brightness', 10, brightness, (n) => {
+    brightness = n;
     saveSetting('brightness', n);
-    dim(n);
+    dim();
   });
-  dim(brightness);
+  const nightRow = scheduleRow('Dim to 5%', night, value => {
+    night = value;
+    saveSetting('nightDim', night);
+    dim();
+  });
+  const wakeHint = document.createElement('small');
+  wakeHint.textContent = 'Touch anywhere to restore normal brightness for 5 minutes.';
+  pages.Display.append(settingGroup('Night dimming', nightRow, wakeHint));
+  dim();
 
   if (document.fullscreenEnabled) {
     const screen = document.createElement('button');

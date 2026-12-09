@@ -83,6 +83,7 @@ void settings() {
 }
 void contacts(const TouchFrame &frame) {
     using namespace transport;
+    panel::backlightTouch(frame.count != 0);
     static Gesture gesture;
     static Point previousCentre, uiPoint, scrollPoint;
     static float previousSpan;
@@ -301,9 +302,9 @@ extern "C" void app_main() {
         }
         lv_refr_now(display);
     }
+    setenv("TZ", "GMT0BST,M3.5.0/1,M10.5.0/2", 1);
+    tzset();
     if (isLakes || isHemel) {
-        setenv("TZ", "GMT0BST,M3.5.0/1,M10.5.0/2", 1);
-        tzset();
         transport::initAppearance(isLakes);
         panel::setDisplayOptions(transport::appearanceOptions);
     }
@@ -337,6 +338,7 @@ extern "C" void app_main() {
         }
         TouchFrame frame{};
         if (crowpanel_touch(&frame)) contacts(frame);
+        panel::pollBacklight();
         if (isLakes)
             lakes::consumeFeed(now());
         if (isHemel) {

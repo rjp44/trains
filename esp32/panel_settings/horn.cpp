@@ -27,6 +27,7 @@ bool play(hemel::Direction direction, unsigned volume) {
     const auto *samples = wavStart + horn::headerBytes;
     const unsigned frames = (wavEnd - samples) / horn::bytesPerFrame;
     for (unsigned offset = 0; offset < frames; offset += block) {
+        if (panel::quietNow()) break;
         const unsigned n = std::min(block, frames - offset);
         horn::render(samples, direction, offset, n, pcm);
         if (volume < 100)
@@ -45,7 +46,7 @@ void playback(void *) {
         xQueueReceive(entries, &entry, portMAX_DELAY);
         const auto mode = panel::sound();
         const auto gain = panel::volume();
-        if (!gain || mode == panel::Sound::Off || (mode == panel::Sound::Stops && !entry.bookedStop))
+        if (!gain || mode == panel::Sound::Off || (mode == panel::Sound::Stops && !entry.bookedStop) || panel::quietNow())
             continue;
         if (xTaskGetTickCount() - entry.tick > pdMS_TO_TICKS(3500))
             continue;
@@ -90,7 +91,7 @@ void panel::hornInit() {
     ESP_LOGW("horn", "Speaker unavailable");
 }
 void panel::trainHorn(bool down, bool bookedStop) {
-    if (sound() == Sound::Off || !volume() || (sound() == Sound::Stops && !bookedStop))
+    if (sound() == Sound::Off || !volume() || (sound() == Sound::Stops && !bookedStop) || quietNow())
         return;
     const Entry entry{xTaskGetTickCount(), down ? hemel::Direction::Down : hemel::Direction::Up,
                       bookedStop};

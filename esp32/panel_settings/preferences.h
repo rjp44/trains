@@ -1,4 +1,5 @@
 #pragma once
+#include "night-backlight.h"
 #include <cstdint>
 
 namespace panel {
@@ -11,6 +12,13 @@ unsigned brightness();
 void setSound(Sound value);
 void setVolume(unsigned value);
 bool setBrightness(unsigned value);
+DailyWindow nightSchedule();
+void setNightSchedule(DailyWindow schedule);
+QuietWindows quietWindows();
+void setQuietWindow(unsigned index, DailyWindow window);
+bool quietNow();
+void backlightTouch(bool down);
+void pollBacklight();
 void startBacklight();
 // Temporarily gate the LCD backlight during flash programming. Preserves the saved level.
 bool gateBacklight(bool off);

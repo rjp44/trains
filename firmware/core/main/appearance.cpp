@@ -89,7 +89,7 @@ void describe(time_t now, const SunDay *day) {
                 char out[8]; strftime(out, sizeof out, "%H:%M", &local);
                 return std::string(out);
             };
-            msg += "   Sunrise " + clock(day->rise) + "   Sunset " + clock(day->set) + "   (UK time)";
+            msg += "   Sunrise " + clock(day->rise) + "   Sunset " + clock(day->set);
         } else if (now < 1700000000) msg += "   Waiting for network time";
         else if (!(wifi_link_state() & 1)) msg += "   Waiting for Wi-Fi";
         else if (fetch == Fetch::Running) msg += "   Checking sunrise times...";

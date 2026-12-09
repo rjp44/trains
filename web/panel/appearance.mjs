@@ -8,8 +8,7 @@ const londonDay = new Intl.DateTimeFormat('en-CA', {
   month: '2-digit',
   day: '2-digit',
 });
-const londonTime = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/London',
+const localTime = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
   minute: '2-digit',
 });
@@ -76,10 +75,9 @@ export function mapAppearance(id, initial, apply, report) {
         ? place +
             (today
               ? ' · Sunrise ' +
-                londonTime.format(today[0]) +
+                localTime.format(today[0]) +
                 ' · Sunset ' +
-                londonTime.format(today[1]) +
-                ' (UK time)'
+                localTime.format(today[1])
               : navigator.onLine
                 ? ' · Waiting for sunrise times'
                 : ' · Waiting for a connection')

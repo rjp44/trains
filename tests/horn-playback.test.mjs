@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { trainSound } from '../web/panel/horn.mjs';
+import { inWindow, timeWindow } from '../web/panel/time-window.mjs';
+
+test('local time windows span local midnight and exclude their end', () => {
+  const night = { enabled: true, from: '22:00', to: '07:00' };
+  for (const [stamp, active] of [
+    ['2026-07-01T21:59:59', false], ['2026-07-01T22:00:00', true],
+    ['2026-07-02T00:00:00', true], ['2026-07-02T07:00:00', false],
+  ]) assert.equal(inWindow(night, Date.parse(stamp)), active);
+  assert.equal(timeWindow({enabled: true, from: '25:00', to: '07:00'}).enabled, false);
+});
 
 test('the browser reuses one horn sample and honours volume, direction and alert mode', async t => {
   const starts = [], routes = [], levels = [], requests = [];
@@ -21,7 +31,7 @@ test('the browser reuses one horn sample and honours volume, direction and alert
       return { duration: 1.664 };
     }
     createBufferSource() {
-      return Object.assign(new Node(), { start() { starts.push(this.buffer); } });
+      return Object.assign(new Node(), { start() { starts.push(this.buffer); }, stop() { this.onended?.(); } });
     }
     createGain() {
       const gain = { value: 0 };
@@ -67,7 +77,18 @@ test('the browser reuses one horn sample and honours volume, direction and alert
   page.hidden = true;
   await sound.play(false, true);
   page.hidden = false;
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-09T12:00:00'));
+  sound.setQuietWindow(0, {enabled: true, from: '22:00', to: '12:30'});
+  sound.setQuietWindow(2, {enabled: true, from: '11:30', to: '13:00'});
+  await sound.play(true, true);
+  sound.setQuietWindow(0, {...sound.quietWindow(0), enabled: false});
+  await sound.play(true, true);
+  assert.equal(starts.length, 2);
+  sound.setQuietWindow(2, {...sound.quietWindow(2), enabled: false});
+  await sound.play(true, true);
+  assert.equal(starts.length, 3);
+  clock = 6;
   sound.select('off');
   await sound.play(false, true);
-  assert.equal(starts.length, 2);
+  assert.equal(starts.length, 3);
 });

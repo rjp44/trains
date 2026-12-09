@@ -39,7 +39,7 @@ const feed = createLiveFeed(layout, {
 });
 
 const files = {
-  ...Object.fromEntries(['settings.mjs','settings.css','appearance.mjs','downloads.mjs','gestures.mjs','horn.mjs','watch.mjs'].map(name =>
+  ...Object.fromEntries(['settings.mjs','settings.css','appearance.mjs','time-window.mjs','downloads.mjs','gestures.mjs','horn.mjs','watch.mjs'].map(name =>
     ['/panel/'+name, ['../web/panel/'+name, name.endsWith('.css') ? 'text/css' : 'text/javascript']])),
   '/panel/train-horn.wav': ['../web/panel/train-horn.wav', 'audio/wav'],
   '/': ['index.html', 'text/html'],

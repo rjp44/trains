@@ -12,6 +12,8 @@ namespace {
 WifiStatus networks{"Choose a network.", {{"Test secured", true}, {"Test open", false}}, false, 1};
 std::string joined, key;
 panel::Sound mode = panel::Sound::All;
+panel::DailyWindow dimSchedule;
+panel::QuietWindows quiet;
 unsigned light = 100, gain = 100, saves = 0;
 bool closed;
 unsigned scans;
@@ -27,10 +29,7 @@ lv_obj_t *find(lv_obj_t *parent, const lv_obj_class_t *type, const char *name = 
 lv_obj_t *named(const char *s) { return find(lv_layer_top(), &lv_label_class, s); }
 lv_indev_data_t pointer{};
 lv_indev_t *input;
-void tap(const char *name) {
-    auto *txt = named(name);
-    assert(txt);
-    auto *b = lv_obj_get_parent(txt);
+void tapControl(lv_obj_t *b) {
     lv_obj_update_layout(b);
     lv_area_t area;
     lv_obj_get_coords(b, &area);
@@ -40,6 +39,11 @@ void tap(const char *name) {
     lv_indev_read(input);
     pointer.state = LV_INDEV_STATE_RELEASED;
     lv_indev_read(input);
+}
+void tap(const char *name) {
+    auto *txt = named(name);
+    assert(txt);
+    tapControl(lv_obj_get_parent(txt));
 }
 void exercise(int width, int height) {
     lv_display_set_resolution(lv_display_get_default(), width, height);
@@ -116,9 +120,36 @@ void exercise(int width, int height) {
     };
     adjust(45);
     assert(gain == 45);
+    auto *quietEnable = find(lv_layer_top(), &lv_checkbox_class);
+    assert(quietEnable && !strcmp(lv_checkbox_get_text(quietEnable), "Window 1"));
+    tapControl(quietEnable);
+    assert(quiet[0].enabled && !quiet[1].enabled && !quiet[2].enabled);
+    tapControl(quietEnable);
     tap("Display");
     adjust(70);
     assert(light == 70);
+    auto *enable = find(lv_layer_top(), &lv_checkbox_class);
+    assert(enable && !lv_obj_has_state(enable, LV_STATE_CHECKED));
+    tapControl(enable);
+    assert(dimSchedule.enabled);
+    auto select = [](const char *label, int part, int index) {
+        auto *list = lv_obj_get_sibling(named(label), part);
+        assert(lv_obj_check_type(list, &lv_dropdown_class));
+        lv_dropdown_set_selected(list, index);
+        lv_obj_send_event(list, LV_EVENT_VALUE_CHANGED, nullptr);
+    };
+    select("From", 1, 23);
+    select("From", 3, 57);
+    select("To", 1, 6);
+    select("To", 3, 3);
+    assert(dimSchedule.from == 23 * 60 + 57 && dimSchedule.to == 6 * 60 + 3);
+    tap("Sound");
+    tap("Display");
+    enable = find(lv_layer_top(), &lv_checkbox_class);
+    assert(lv_obj_has_state(enable, LV_STATE_CHECKED));
+    assert(lv_dropdown_get_selected(lv_obj_get_sibling(named("From"), 3)) == 57);
+    tapControl(enable);
+    assert(!dimSchedule.enabled && light == 70);
     tap("Done");
     assert(closed && !panel::settingsOpen());
 }
@@ -142,6 +173,10 @@ bool setBrightness(unsigned n) {
     light = n;
     return true;
 }
+DailyWindow nightSchedule() { return dimSchedule; }
+void setNightSchedule(DailyWindow value) { dimSchedule = value; }
+QuietWindows quietWindows() { return quiet; }
+void setQuietWindow(unsigned index, DailyWindow value) { quiet.at(index) = value; }
 bool savePreferences() {
     ++saves;
     return true;
@@ -163,7 +198,33 @@ int main() {
     });
     exercise(1024, 600);
     exercise(600, 1024);
-    assert(saves == 10);
+    assert(saves == 26);
+    const panel::QuietWindows windows{{{22*60, 7*60, 1}, {6*60, 8*60, 1}, {12*60, 13*60, 0}}};
+    assert(panel::quietAt(windows, 0) && panel::quietAt(windows, 7*60));
+    assert(!panel::quietAt(windows, 8*60) && !panel::quietAt(windows, 12*60));
+    panel::NightBacklight night;
+    assert(night.level(63, 0, 0) == 63); // Upgrade with no saved schedule.
+    night.schedule.enabled = 1;
+    assert(night.level(63, -1, 0) == 63); // Waiting for a valid clock.
+    assert(night.level(63, 22 * 60 - 1, 0) == 63);
+    assert(night.level(63, 22 * 60, 0) == 5);
+    assert(night.level(63, 0, 0) == 5);
+    assert(night.level(63, 7 * 60, 0) == 63);
+    night.touch(false, 100);
+    assert(night.level(63, 0, 100) == 5); // Empty touch reports do not wake the screen.
+    night.touch(true, 200);
+    assert(night.level(63, 0, 400000) == 63); // Finger still held.
+    night.touch(false, 400000);
+    assert(night.level(63, 0, 699999) == 63);
+    night.touch(true, 699999);
+    night.touch(false, 700000);
+    assert(night.level(40, 0, 999999) == 40); // Use the current normal setting.
+    assert(night.level(40, 0, 1000000) == 5);
+    night.schedule = {60, 120, 1};
+    assert(!night.schedule.includes(59) && night.schedule.includes(60));
+    assert(night.schedule.includes(119) && !night.schedule.includes(120));
+    night.schedule = {0, 0, 1};
+    assert(!night.schedule.includes(0) && !night.schedule.includes(1439));
     auto options = lv_obj_create(lv_screen_active());
     static int selected = -1;
     transport::watchPicker(options, "Off\nHemel Hempstead\nWatford Junction", 1, [](lv_event_t *event) {
