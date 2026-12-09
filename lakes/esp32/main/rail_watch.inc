@@ -1,8 +1,7 @@
 std::vector<int> stationPlaces;
 int watchedPlace=-1, promptPlace=-1;
 uint8_t busLead = 0;
-struct BusAlertState { int64_t until = 0; bool early = false, approach = false; };
-std::map<std::string, BusAlertState> busAlerts;
+void resetBusAlerts();
 void busWatchCard(uint32_t now);
 std::string followedId, followTitle, followRunning;
 void returnToStation() {
@@ -13,7 +12,7 @@ void returnToStation() {
     dirty=true;
 }
 void selectStation(int i) {
-    watchedPlace=i; watchedGroup=-1; promptPlace=-1; busAlerts.clear();
+    watchedPlace=i; watchedGroup=-1; promptPlace=-1; resetBusAlerts();
     char code[8]={};
     if(i>=0) std::snprintf(code,sizeof(code),"%s",places[i].code);
     transport::saveView("lakes_watch",code);
@@ -27,7 +26,7 @@ void selectBus(int group) {
     std::snprintf(ref, sizeof(ref), "%s", stop->ref);
     transport::saveView("lakes_watch", ref);
     watchedPlace = -1; watchedGroup = group; promptPlace = -1;
-    busAlerts.clear();
+    resetBusAlerts();
     returnToStation();
 }
 void loadStation() {

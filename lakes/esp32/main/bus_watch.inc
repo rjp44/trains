@@ -10,7 +10,7 @@ const std::vector<float> &stopDistances(const Trip &trip) {
     float last = 0;
     for (unsigned i = 0; i < p.count; ++i) {
         const auto &c = calls[p.offset+i];
-        const auto point = groups[stops[c.stop].group].point;
+        const auto point = stops[c.stop].point;
         auto match = bus::nearest(busPaths[trip.path], {point.x/8.f, point.y/8.f},
                                   duration > 0 ? c.arrival/duration : -1);
         out.push_back(last = std::max(last, match.distance));
@@ -46,9 +46,16 @@ void trackBus(Vehicle &v, const Trip &trip, const Snapshot *previous) {
 }
 struct BusArrival {
     std::string key, destination;
+    int stop = -1, trip = -1;
+    float targetAlong = -1;
+    bool next = false, atStop = false, started = true;
     int64_t eta = 0;
     bool approach = false, source = false;
 };
+std::string busJourney(const Vehicle &v) {
+    return v.id + "/" + std::to_string(v.route) + "/" + (!v.departure.empty() ? v.departure :
+        !v.serviceDate.empty() ? v.serviceDate : std::to_string(london(v.time).day));
+}
 BusArrival arrivalAt(const Vehicle &v, int group, int64_t now) {
     BusArrival result;
     std::string ref;
@@ -56,12 +63,14 @@ BusArrival arrivalAt(const Vehicle &v, int group, int64_t now) {
     for (const auto &call : v.busCalls) {
         auto stop = std::find_if(stops.begin(), stops.end(), [&](const Stop &s) { return call.ref == s.ref; });
         if (stop == stops.end() || int(stop->group) != group || (!call.atStop && call.eta < now-30000)) continue;
-        if (result.eta && !call.atStop && result.eta <= call.eta) continue;
-        result.source = true; result.approach = call.atStop;
+        if (result.atStop || (result.eta && !call.atStop && result.eta <= call.eta)) continue;
+        result.stop = int(stop - stops.begin());
+        result.next = call.next;
+        result.source = true; result.atStop = result.approach = call.atStop;
         result.eta = call.atStop ? v.time : call.eta;
         ref = call.ref;
         if (call.next && v.bearing >= 0) {
-            const auto p = groups[stop->group].point;
+            const auto p = stop->point;
             const double dx = p.x/8.-v.x, dy = p.y/8.-v.y, metres = std::hypot(dx,dy)*111200/units;
             const auto angle = std::atan2(dx,-dy) - v.bearing*bus::radians;
             if (metres <= 35 || (metres <= 400 && call.eta-v.time <= 120000 && std::cos(angle) >= .5))
@@ -77,12 +86,17 @@ BusArrival arrivalAt(const Vehicle &v, int group, int64_t now) {
             const auto &s = stops[c.stop];
             if (int(s.group) != group || (!c.pickup && !c.dropoff) || (!ref.empty() && ref != s.ref)) continue;
             ref = s.ref;
+            result.stop = c.stop;
+            result.trip = v.matchedTrip;
+            result.targetAlong = stopDistances(*trip)[i];
+            result.next |= int(i) == v.nextCall;
             for (unsigned j = 0; j < p.count; ++j)
                 if (i != j && pattern[j].stop == c.stop) { visit = i; break; }
             const auto dep = departure(v.departure), fix = london(v.time);
             const int beforeDeparture = std::max(0, (dep.day-fix.day)*86400 + dep.second-fix.second);
             if (!result.source) result.eta = v.time + int64_t(1000 * (beforeDeparture + v.remainingSeconds+c.arrival-pattern[v.nextCall].arrival));
-            if ((fix.day > dep.day || (fix.day == dep.day && fix.second >= dep.second)) &&
+            result.started = fix.day > dep.day || (fix.day == dep.day && fix.second >= dep.second);
+            if (result.started &&
                 int(i) == v.nextCall && (stopDistances(*trip)[i]-v.along)*111200/units <= 400)
                 result.approach = true;
             break;
@@ -91,8 +105,7 @@ BusArrival arrivalAt(const Vehicle &v, int group, int64_t now) {
     if (!result.eta || result.eta < now-120000) return {};
     result.destination = std::string(routes[v.route].name) + "  To " +
         (!v.destination.empty() ? v.destination : trip ? trip->dest : v.label);
-    result.key = v.id + "/" + std::to_string(v.route) + "/" +
-        (v.departure.empty() ? std::to_string(london(v.time).day) : v.departure) + "/" + ref + "/" + std::to_string(visit);
+    result.key = busJourney(v) + "/" + ref + "/" + std::to_string(visit);
     return result;
 }
 struct ScheduledBus { std::string title, time; int64_t eta = 0; };
@@ -124,6 +137,69 @@ ScheduledBus scheduledBus(int group, int64_t now) {
     }
     return result;
 }
+struct BusFix {
+    int64_t time = 0;
+    double x = 0, y = 0;
+    float along = 0;
+    int trip = -1;
+};
+struct BusAlertState {
+    std::string journey;
+    BusArrival target;
+    BusFix previous;
+    int64_t firstSeen = 0, seen = 0, until = 0;
+    bool early = false, arrived = false;
+};
+std::map<std::string, BusAlertState> busAlerts;
+void resetBusAlerts() { busAlerts.clear(); }
+
+bool passedStop(const BusArrival &target, const BusFix &gps, const BusFix &prev) {
+    const auto p = stops[target.stop].point;
+    const double x = p.x / 8., y = p.y / 8., scale = 111200 / units;
+    const bool matched = target.trip >= 0 && gps.trip == target.trip;
+    const bool nearCall = matched ? std::abs(gps.along - target.targetAlong) * scale <= 65 : target.next;
+    if (nearCall && std::hypot(gps.x - x, gps.y - y) * scale <= 35) return true;
+    const auto elapsed = gps.time - prev.time;
+    if (!prev.time || elapsed <= 0 || elapsed >= 120000) return false;
+    const double maxTravel = elapsed * .04 + 70; // 40 m/s plus GPS tolerance
+    if (matched && prev.trip == gps.trip)
+        return prev.along < target.targetAlong && gps.along >= target.targetAlong &&
+               (gps.along - prev.along) * scale <= maxTravel;
+    if (!target.next) return false;
+    const double dx = gps.x - prev.x, dy = gps.y - prev.y, length = std::hypot(dx, dy);
+    if (!length || length * scale > maxTravel) return false;
+    const double t = ((x-prev.x)*dx + (y-prev.y)*dy) / (length*length);
+    return t > 0 && t <= 1 && std::hypot(prev.x+t*dx-x, prev.y+t*dy-y) * scale <= 35;
+}
+void checkBusAlerts(const Vehicle &v, const BusArrival &bus, int64_t now) {
+    const auto journey = busJourney(v);
+    const BusFix gps{v.time,v.x,v.y,v.along,v.gpsOnPath ? v.matchedTrip : -1};
+    if (bus.eta) {
+        auto &state = busAlerts[bus.key];
+        if (gps.time < state.previous.time) return;
+        if (!state.firstSeen) state.firstSeen = gps.time;
+        state.journey = journey;
+        state.target = bus;
+        state.seen = gps.time;
+        state.until = std::max(bus.eta, now) + 600000;
+    }
+    for (auto &[key, state] : busAlerts) {
+        const auto &target = state.target;
+        const auto &prev = state.previous;
+        if (state.journey != journey || gps.time < prev.time || gps.time-state.seen >= 120000 || state.arrived) continue;
+        const bool current = key == bus.key;
+        const bool reported = (current && bus.atStop) || (prev.time && v.departedRef == stops[target.stop].ref &&
+            v.departedTime > state.firstSeen && v.departedTime <= gps.time && gps.time-v.departedTime < 120000);
+        if (reported || (target.started && passedStop(target, gps, prev))) {
+            panel::busAlert();
+            state.arrived = true;
+        } else if (current && !state.early && busLead && bus.eta >= now && bus.eta-now <= busLead*60000) {
+            panel::busAlert();
+            state.early = true;
+        }
+        state.previous = gps;
+    }
+}
 BusArrival nextWatchedBus(int64_t now, bool audible) {
     BusArrival first;
     for (auto it = busAlerts.begin(); it != busAlerts.end();)
@@ -132,17 +208,8 @@ BusArrival nextWatchedBus(int64_t now, bool audible) {
     for (const auto &v : active().vehicles) {
         if (v.route >= 8 || now-v.time >= 120000 || v.time > now+5000) continue;
         auto bus = arrivalAt(v, watchedGroup, now);
+        if (audible) checkBusAlerts(v, bus, now);
         if (!bus.eta) continue;
-        if (audible) {
-            auto &state = busAlerts[bus.key];
-            if (bus.approach && !state.approach) {
-                panel::busAlert();
-                state.early = state.approach = true;
-            } else if (!state.early && busLead && bus.eta >= now && bus.eta-now <= busLead*60000) {
-                panel::busAlert(); state.early = true;
-            }
-            state.until = std::max(now, bus.eta) + 600000;
-        }
         if (!first.eta || first.eta > bus.eta) first = std::move(bus);
     }
     return first;

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -54,6 +55,7 @@ struct Stop {
     const char *ref;
     unsigned group;
     const char *side, *name = nullptr;
+    XY point{};
 };
 struct Call {
     unsigned stop;
@@ -305,10 +307,10 @@ void geography() {
         }
     }
     std::vector<Rect> drawn;
-    // Reserve the watched stop's marker before nearby stops compete for space.
-    for (int n = -1; n < int(groups.size()); ++n) {
-        const int i = n < 0 ? watchedGroup : n;
-        if (i < 0 || (n >= 0 && i == watchedGroup)) continue;
+    // Keep the open stop card anchored when nearby stops compete for space.
+    for (int n = -2; n < int(groups.size()); ++n) {
+        const int i = n == -2 ? stopSelection : n == -1 ? watchedGroup : n;
+        if (i < 0 || (n > -2 && i == stopSelection) || (n >= 0 && i == watchedGroup)) continue;
         const auto &g = groups[i];
         if (i != watchedGroup && mask && !(g.mask & mask))
             continue;
@@ -560,6 +562,7 @@ void locateBuses(Snapshot &snapshot, const Snapshot *previous = nullptr) {
             v.path = trip->path;
             auto location = bus::nearest(busPaths[v.path], fix, expected);
             v.along = location.distance;
+            v.gpsOnPath = location.error * 111200 / units <= 50;
             if (location.error * 111200 / units <= 180) trackBus(v, *trip, previous);
             continue;
         }
@@ -968,6 +971,40 @@ void render(uint16_t *target, uint32_t now) {
     dirty = false;
 }
 int visibleCount() { return count; }
+// A second tap on a bus can reach the visible stop underneath its marker.
+int stopBehindBus(int x, int y) {
+    const auto &vehicles = active().vehicles;
+    auto bus = std::find_if(vehicles.begin(), vehicles.end(), [](const Vehicle &v) {
+        return v.route < 8 && v.id == selection;
+    });
+    if (bus == vehicles.end()) return -1;
+    const Rect tap{x,y,1,1};
+    const int index = int(bus - vehicles.begin());
+    auto topHit = std::find_if(hits.rbegin(), hits.rend(), [&](const Hit &h) { return overlaps(h.box, tap); });
+    if (topHit == hits.rend()) return -1;
+    if (topHit->action == BusStop) return topHit->index;
+    if (topHit->action != Marker || topHit->index != index) return -1;
+    int closest = -1, best = INT_MAX;
+    for (const auto &hit : hits) {
+        if (hit.action != BusStop) continue;
+        if (overlaps(hit.box, tap)) return hit.index;
+        if (!overlaps(hit.box, anchor)) continue;
+        const int dx = x - (hit.box.x + hit.box.w/2), dy = y - (hit.box.y + hit.box.h/2);
+        const int distance = dx*dx + dy*dy;
+        if (distance < best) { best = distance; closest = hit.index; }
+    }
+    if (closest >= 0) return closest;
+    // At low zoom a served stop can be hidden behind a neighbouring stop marker.
+    for (size_t i = 0; i < groups.size(); ++i) {
+        const auto &g = groups[i];
+        if (!(g.mask & (1u << bus->route))) continue;
+        const int px = sx(g.point.x / 8.f), py = sy(g.point.y / 8.f);
+        if (!overlaps({px-8,py-8,17,17}, anchor)) continue;
+        const int dx = px-x, dy = py-y, distance = dx*dx + dy*dy;
+        if (distance < best) { best = distance; closest = int(i); }
+    }
+    return closest;
+}
 void gesture(int px, int py, int pdx, int pdy, uint32_t now) {
     int x = portrait ? py : px, y = portrait ? panelWidth - 1 - px : py;
     int dx = portrait ? pdy : pdx, dy = portrait ? -pdx : pdy;
@@ -987,7 +1024,12 @@ void gesture(int px, int py, int pdx, int pdy, uint32_t now) {
         return (hit.action==WatchStation || hit.action==Close) && inside(hit.box,x,y);
     })) {promptPlace=-1;dirty=true;return;}
     if (opened && !inside(cardBox, x, y)) {
-        closeDetail(); replayAt = now; dirty = true; return;
+        const int stop = selection.empty() ? -1 : stopBehindBus(x, y);
+        closeDetail();
+        stopSelection = stop;
+        replayAt = now;
+        dirty = true;
+        return;
     }
     for (auto it = hits.rbegin(); it != hits.rend(); it++) {
         auto b = it->box;

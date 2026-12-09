@@ -17,6 +17,7 @@ struct Vehicle {
     double x = 0, y = 0, bearing = -1;
     int path = -1;
     float along = 0, remainingSeconds = 0;
+    bool gpsOnPath = false;
     int matchedTrip = -1, nextCall = -1;
     int64_t leftLastStop = 0;
     int64_t time = 0;

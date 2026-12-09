@@ -96,9 +96,21 @@ test('the browser reuses one horn sample and honours volume, direction and alert
   assert(requests.at(-1).endsWith('/panel/bus-alert.wav'));
   assert.equal(starts.length, 4);
   assert.equal(levels.at(-1).value, .45);
-  clock = 8;
+  // The advance clip is still playing when the GPS arrival reaches the speaker.
+  const waits = [];
+  const timer = t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
+    waits.push(ms);
+    clock += ms / 1000 + .001;
+    queueMicrotask(callback);
+  });
+  await sound.playBus();
+  timer.mock.restore();
+  assert.equal(waits.length, 1);
+  assert(waits[0] >= 1663);
+  assert.equal(starts.length, 5);
+  clock = 10;
   sound.select('off');
   await sound.playBus();
   await sound.play(false, true);
-  assert.equal(starts.length, 4);
+  assert.equal(starts.length, 5);
 });

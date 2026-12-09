@@ -153,6 +153,16 @@ bool loadLakes() {
             })) busVariants.push_back(v);
         }
     } else if (spriteCount != 7) return false;
+    const auto *poles = field(tables, "stopPoints");
+    if (poles && (!cJSON_IsArray(poles) || size_t(cJSON_GetArraySize(poles)) != stops.size())) return false;
+    auto *pole = poles ? poles->child : nullptr;
+    for (auto &stop : stops) {
+        stop.point = groups[stop.group].point;
+        if (pole) {
+            if (!point(pole, stop.point)) return false;
+            pole = pole->next;
+        }
+    }
     dayPalette = (uint16_t *)(p + 24);
     nightPalette = dayPalette + colors;
     advances = (uint8_t *)(nightPalette + colors);

@@ -6,6 +6,8 @@ The map opens full-window. Choose **Settings → App** for live or recorded fixe
 
 Tap a rail station and choose **Watch** to see the trains approaching or leaving it. The same station is selectable in **Settings → App**. Tap a train and choose **Follow** to keep its card open and centre the map on its latest estimate. Station cards and horns resume when the train leaves or you choose **Stop following**. Tap a vehicle for its anchored journey card. Expand a numbered chevron for intermediate stops and tap outside the card to dismiss it. The dashboard also lists vehicles. The top-right button cycles through Light, Dark and Sunset (automatic). **Settings → Display → Sunrise / sunset** follows Windermere using cached UK sunrise and sunset times. **Downloads** manages offline maps and **Sound** controls the directional rail horn. While waiting for its first live feed, the map labels the bundled recording as replay.
 
+If a bus covers a stop on the Lakes map, tap the bus for its journey card, then tap the same spot again for the stop card. Choose **Watch** to hear the bus arrive. **Settings → Sound** lets you add an advance alert in minutes. The arrival sound uses a live at-stop report, a recent reported departure from that stop, or GPS fixes showing the bus at or passing the stop. Quiet windows apply to both sounds.
+
 
 Choose **Replay** for snapshots captured on 25 November 2026. The snapshots advance every five seconds and show the original London time. Pause or use the slider to inspect a frame. Positions jump only when there is another observation. The first frame contains all eight bus routes, a Lakes Line train, three coastal trains and six WCML trains.
 

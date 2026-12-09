@@ -54,6 +54,13 @@ export function trainSound() {
     },
     playBus() { return this.play(true, true, "bus-alert.wav"); },
     async play(down, stops, file) {
+      // Let an arrival follow an advance clip that is still playing.
+      const deadline = performance.now() + 30000;
+      while (file === 'bus-alert.wav' && audible(stops) && (pending || context.currentTime < next)) {
+        const wait = pending ? 50 : Math.ceil((next - context.currentTime) * 1000);
+        if (performance.now() + wait > deadline) return;
+        await new Promise(resolve => setTimeout(resolve, wait));
+      }
       if (!audible(stops) || pending || context.currentTime < next) return;
       pending = true;
       const requested = performance.now();

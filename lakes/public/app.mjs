@@ -790,6 +790,34 @@ function dismissDetail(restoreFocus) {
   if (restoreFocus && selector) svg.querySelector(selector)?.focus({ preventScroll: true });
 }
 $('close').onclick = () => dismissDetail(true);
+function stopBehindBus(event) {
+  const bus = fixes.find(v => v.id === selection && !railways[v.route]);
+  if (!bus) return null;
+  const direct = event.target.closest('[data-stop]');
+  if (direct) return Number(direct.dataset.stop);
+  const marker = event.target.closest('[data-vehicle]');
+  if (marker?.dataset.vehicle !== bus.id) return null;
+  const under = document.elementsFromPoint(event.clientX, event.clientY).find(el => el.closest('[data-stop]'));
+  if (under) return Number(under.closest('[data-stop]').dataset.stop);
+  const icon = marker.querySelector('use').getBoundingClientRect();
+  let closest = null, best = Infinity;
+  for (const stop of stopsLayer.children) {
+    const box = stop.getBoundingClientRect();
+    if (box.right < icon.left || box.left > icon.right || box.bottom < icon.top || box.top > icon.bottom) continue;
+    const distance = Math.hypot(event.clientX - (box.left + box.right)/2, event.clientY - (box.top + box.bottom)/2);
+    if (distance < best) { best = distance; closest = Number(stop.dataset.stop); }
+  }
+  if (closest !== null) return closest;
+  const matrix = svg.getScreenCTM();
+  for (const stop of stops) {
+    if (!timetable.routesAt[stop.id].has(bus.route)) continue;
+    const {x, y} = new DOMPoint(...stop.point).matrixTransform(matrix);
+    if (x + 12 < icon.left || x - 12 > icon.right || y + 12 < icon.top || y - 12 > icon.bottom) continue;
+    const distance = Math.hypot(event.clientX - x, event.clientY - y);
+    if (distance < best) { best = distance; closest = stop.id; }
+  }
+  return closest;
+}
 document.addEventListener(
   'click',
   (e) => {
@@ -797,6 +825,8 @@ document.addEventListener(
     if (svg.contains(e.target)) {
       e.stopPropagation();
       e.preventDefault();
+      const stop = stopBehindBus(e);
+      if (stop !== null) { openStop(stop, false); return; }
     }
     dismissDetail(false);
   },

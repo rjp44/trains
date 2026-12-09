@@ -52,7 +52,7 @@ void playback(void *) {
         const auto gain = panel::volume();
         if (!gain || mode == panel::Sound::Off || (mode == panel::Sound::Stops && !entry.bookedStop) || panel::quietNow())
             continue;
-        if (xTaskGetTickCount() - entry.tick > pdMS_TO_TICKS(3500))
+        if (xTaskGetTickCount() - entry.tick > pdMS_TO_TICKS(entry.bus ? 30000 : 3500))
             continue;
         if (i2s_channel_enable(tx) != ESP_OK) {
             ESP_LOGW("horn", "Speaker clock unavailable");

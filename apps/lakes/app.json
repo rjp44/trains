@@ -1,7 +1,7 @@
 {
   "id": "lakes",
   "name": "Lakes Transit",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "minCore": 9014,
   "adapter": "lakes-map/1",
   "viewport": [

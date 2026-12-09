@@ -103,6 +103,8 @@ h += rows(
   'Stop',
   stops.map(([k, s]) => agg(q(k), s.group, q(s.side), q(s.name))),
 );
+// Individual poles can be on different streets within one displayed stop group.
+tables.stopPoints = stops.map(([, s]) => pos(project(s.point, map.frame)));
 const calls = [],
   patterns = [];
 for (const p of tt.patterns) {
