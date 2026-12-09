@@ -77,15 +77,26 @@ void exercise(int width, int height) {
         lv_obj_send_event(keyboard, LV_EVENT_VALUE_CHANGED, nullptr);
     }
     assert(!strcmp(lv_textarea_get_text(password), "~^|`"));
+    auto *displayed = lv_textarea_get_label(password);
+    tap("Show password");
+    assert(!lv_textarea_get_password_mode(password));
+    assert(!strcmp(lv_label_get_text(displayed), "~^|`"));
+    tap("Hide password");
+    assert(lv_textarea_get_password_mode(password));
+    assert(strcmp(lv_label_get_text(displayed), "~^|`"));
+    assert(!strcmp(lv_textarea_get_text(password), "~^|`"));
     ++networks.revision;
     panel::pollSettings();
     assert(lv_keyboard_get_textarea(keyboard) == password);
     lv_textarea_set_text(password, "test-fixture");
+    tap("Show password");
     tap("Connect");
     assert(joined == "Unlisted SSID" && key == "test-fixture");
     tap("Test secured");
     keyboard = find(lv_layer_top(), &lv_keyboard_class);
     assert(lv_textarea_get_password_mode(lv_keyboard_get_textarea(keyboard)));
+    tap("Show password");
+    assert(!lv_textarea_get_password_mode(lv_keyboard_get_textarea(keyboard)));
     tap("Back");
     tap("Test open");
     assert(joined == "Test open" && key.empty());

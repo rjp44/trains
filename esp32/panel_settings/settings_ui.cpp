@@ -105,6 +105,12 @@ lv_obj_t *field(const char *name, bool secret) {
     if (secret) {
         lv_textarea_set_password_mode(input, true);
         lv_textarea_set_password_show_time(input, 0);
+        button(row, "Show password", [](lv_event_t *e) {
+            const bool reveal = lv_textarea_get_password_mode(password);
+            lv_textarea_set_password_mode(password, !reveal);
+            auto *caption = lv_obj_get_child(lv_event_get_target_obj(e), 0);
+            lv_label_set_text(caption, reveal ? "Hide password" : "Show password");
+        });
     }
     lv_obj_set_flex_grow(input, 1);
     lv_obj_add_event_cb(
