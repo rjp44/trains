@@ -217,20 +217,26 @@ export function panelSettings({
   );
   const times = document.createElement('p');
   pages.Display.append(times);
+  const themeIcons = {
+    light: ['Light. Switch to Dark', '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2 2m10.2 10.2 2 2m0-14.2-2 2M6.9 17.1l-2 2"/>'],
+    dark: ['Dark. Switch to Sunset (automatic)', '<path d="M20.6 14.1A9 9 0 0 1 9.9 3.4a9 9 0 1 0 10.7 10.7Z"/>'],
+    auto: ['Sunset (automatic). Switch to Light', '<path d="M7 15a5 5 0 0 1 10 0M2 15h20M5 19h14M12 4v3M4.5 7.5l2 2m13-2-2 2"/>'],
+  };
   const chooseTheme = mapAppearance(
     id,
     initialTheme,
     (value) => {
       applyTheme(value);
       toolbar.dataset.theme = dialog.dataset.theme = value;
-      const dark = value === 'dark';
-      theme.setAttribute('aria-label', dark ? 'Use light theme' : 'Use dark theme');
-      theme.title = theme.getAttribute('aria-label');
-      theme.innerHTML = dark
-        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2 2m10.2 10.2 2 2m0-14.2-2 2M6.9 17.1l-2 2"/></svg>'
-        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14.1A9 9 0 0 1 9.9 3.4a9 9 0 1 0 10.7 10.7Z"/></svg>';
     },
     (value, message) => {
+      if (theme.dataset.mode !== value) {
+        const [caption, glyph] = themeIcons[value];
+        theme.dataset.mode = value;
+        theme.setAttribute('aria-label', caption);
+        theme.title = caption;
+        theme.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + glyph + '</svg>';
+      }
       themeChoice(value);
       times.textContent = message;
       times.hidden = !message;

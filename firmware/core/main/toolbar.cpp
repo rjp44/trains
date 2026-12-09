@@ -8,8 +8,8 @@ constexpr int margin = 6, buttonWidth = 48, buttonHeight = 44, top = 4;
 constexpr uint16_t rgb(unsigned c) {
     return ((c >> 8) & 0xf800) | ((c >> 5) & 0x07e0) | ((c >> 3) & 31);
 }
-enum Icon { Gear, Sun, Moon };
-// Rasterize the three small glyphs once, with four coverage samples per pixel.
+enum Icon { Gear, Sun, Moon, Sunset };
+// Rasterize the toolbar glyphs once, with four coverage samples per pixel.
 bool insideIcon(Icon icon, float x, float y) {
     float r = std::hypot(x, y), angle = std::atan2(y, x);
     if (icon == Gear) {
@@ -17,12 +17,19 @@ bool insideIcon(Icon icon, float x, float y) {
         return r > 3.6f && r < 8.7f + std::clamp(teeth * 3, -1.8f, 1.8f);
     }
     if (icon == Moon) return r < 9.5f && std::hypot(x - 4.2f, y + 3.5f) > 8.2f;
+    if (icon == Sunset) {
+        float radius = std::hypot(x, y - 3);
+        return (y < 3 && radius > 4 && radius < 6) ||
+               (std::abs(x) < 10 && std::abs(y - 3) < 1) ||
+               (std::abs(x) < 7 && std::abs(y - 7) < 1) ||
+               (y < 0 && radius > 8 && radius < 11 && (std::abs(x) < 1 || std::abs(std::abs(x) + y - 3) < 1.3f));
+    }
     return (r > 3.5f && r < 5.7f) || (r >= 7.7f && r < 10.8f && std::abs(std::sin(4 * angle)) * r < 3.6f);
 }
 struct Masks {
-    uint8_t alpha[3][24][24]{};
+    uint8_t alpha[4][24][24]{};
     Masks() {
-        for (Icon i : {Gear, Sun, Moon})
+        for (Icon i : {Gear, Sun, Moon, Sunset})
             for (int y = 0; y < 24; ++y)
                 for (int x = 0; x < 24; ++x)
                     for (float dy : {0.25f, 0.75f})
@@ -37,7 +44,7 @@ ToolbarButton toolbarButton(int x, int y, int width) {
     if (x >= width - margin - buttonWidth - 2) return ToolbarButton::Theme;
     return ToolbarButton::None;
 }
-void drawToolbar(uint16_t *pixels, bool portrait, bool dark) {
+void drawToolbar(uint16_t *pixels, bool portrait, bool dark, AppearanceMode mode) {
     static const Masks masks;
     int width = portrait ? 600 : 1024;
     auto pixel = [&](int x, int y, uint16_t c) {
@@ -53,7 +60,8 @@ void drawToolbar(uint16_t *pixels, bool portrait, bool dark) {
     }
     for (bool right : {false, true}) {
         int left = right ? width - margin - buttonWidth : margin;
-        Icon icon = right ? (dark ? Sun : Moon) : Gear;
+        Icon icon = Gear;
+        if (right) icon = mode == AppearanceMode::Sunset ? Sunset : mode == AppearanceMode::Light ? Sun : Moon;
         for (int y = 0; y < buttonHeight; ++y)
             for (int x = 0; x < buttonWidth; ++x) {
                 int dx = std::max({8 - x, x - (buttonWidth - 9), 0});

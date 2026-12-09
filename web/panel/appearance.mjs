@@ -140,9 +140,10 @@ export function mapAppearance(id, initial, apply, report) {
     }
   });
   return function choose(value) {
+    if (value === 'toggle') value = auto ? 'light' : theme === 'light' ? 'dark' : 'auto';
     auto = value === 'auto';
     saveSetting('sunAuto', auto);
-    if (!auto) paint(value === 'toggle' ? (theme === 'light' ? 'dark' : 'light') : value);
+    if (!auto) paint(value);
     tick();
   };
 }

@@ -4,6 +4,7 @@
 #include "settings_ui.h"
 #include "watch-picker.h"
 #include "toolbar.h"
+#include "appearance.h"
 #include "esp_timer.h"
 #include "preferences.h"
 #include "rail_events.h"
@@ -722,7 +723,7 @@ void toolbar(uint32_t now) {
         liveFailed ? "Feed offline" : (!latest.busOk || !latest.railOk ? "Partial feed" : "Live");
     status += "  " + hhmm(clock.second) + "  (" + std::to_string(count) + ")";
     text(std::max(60, (W - textWidth(status)) / 2), (top - 23) / 2, status, muted, W - 120);
-    transport::drawToolbar(pixels, portrait, dark);
+    transport::drawToolbar(pixels, portrait, dark, transport::appearanceMode());
 }
 void loadFrame() { replayInput(recordings[replayFrame]); }
 } // namespace

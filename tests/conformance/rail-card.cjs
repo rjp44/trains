@@ -43,8 +43,11 @@ async function check(page, url, id, light) {
   } else {
     await page.getByRole('button', { name: 'Recorded movements', exact: true }).click();
   }
+  if (light) {
+    await page.getByRole('tab', { name: 'Display' }).click();
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+  }
   await page.locator('.settings-done').click();
-  if (light) await page.getByRole('button', { name: 'Use light theme' }).click();
 
   const train = hemel ? page.locator('[data-layer=trains] .marker').filter({ hasText: '2N71' }).first()
                       : page.locator('[data-layer=trains] .berth.head').first();

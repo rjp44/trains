@@ -25,6 +25,9 @@ int main() {
     assert(!pinchThreshold(100, 103, false) && pinchThreshold(100, 85, false));
     assert(!pinchThreshold(100, 85, true) && pinchThreshold(100, 79, true));
 
+    assert(nextAppearanceMode(AppearanceMode::Light) == AppearanceMode::Dark);
+    assert(nextAppearanceMode(AppearanceMode::Dark) == AppearanceMode::Sunset);
+    assert(nextAppearanceMode(AppearanceMode::Sunset) == AppearanceMode::Light);
     for (bool portrait : {false, true}) {
         int width = portrait ? 600 : 1024;
         assert(toolbarButton(24, 24, width) == ToolbarButton::Settings);
@@ -32,9 +35,15 @@ int main() {
         assert(toolbarButton(24, toolbarHeight, width) == ToolbarButton::None);
         assert(toolbarButton(width / 2, 24, width) == ToolbarButton::None);
         std::vector<uint16_t> image(1024 * 600, 0);
-        drawToolbar(image.data(), portrait, false);
+        drawToolbar(image.data(), portrait, false, AppearanceMode::Light);
         auto at = [&](int x, int y) { return portrait ? x * 1024 + 1023 - y : y * 1024 + x; };
         assert(image[at(24,24)] && image[at(width-24,24)]);
         for (int x = 0; x < width; ++x) assert(!image[at(x, toolbarHeight)]);
+        for (bool dark : {false, true}) {
+            drawToolbar(image.data(), portrait, dark, dark ? AppearanceMode::Dark : AppearanceMode::Light);
+            auto manual = image;
+            drawToolbar(image.data(), portrait, dark, AppearanceMode::Sunset);
+            assert(manual != image);
+        }
     }
 }

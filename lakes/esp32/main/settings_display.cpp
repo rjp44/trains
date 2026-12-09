@@ -3,6 +3,7 @@
 #include "display.h"
 #include "map.h"
 #include "toolbar.h"
+#include "appearance.h"
 #include "panel.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -33,7 +34,7 @@ void flush(lv_display_t *display, const lv_area_t *, uint8_t *data) {
                         presented[x * panelWidth + panelWidth - 1 - y] = src[y * panelHeight + x];
         }
         if (showSchematicToolbar && !panel::settingsOpen())
-            transport::drawToolbar(presented, false, !hemel::isLight());
+            transport::drawToolbar(presented, false, !hemel::isLight(), transport::appearanceMode());
         crowpanel_present();
     }
     lv_display_flush_ready(display);

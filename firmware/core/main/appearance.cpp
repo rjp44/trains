@@ -98,12 +98,20 @@ void describe(time_t now, const SunDay *day) {
     }
     if (msg != lv_label_get_text(info)) lv_label_set_text(info, msg.c_str());
 }
-void setAuto(bool value) {
-    if (automatic != value) {
-        automatic = value;
-        saveView("sun_auto", uint8_t(value));
+void redrawMode() {
+    if (lakesApp) lakes::requestRedraw();
+    else lv_obj_invalidate(lv_screen_active());
+}
+void selectMode(AppearanceMode mode) {
+    const bool useSchedule = mode == AppearanceMode::Sunset;
+    if (automatic != useSchedule) {
+        automatic = useSchedule;
+        saveView("sun_auto", uint8_t(automatic));
+        redrawMode();
     }
+    if (!automatic) apply(mode == AppearanceMode::Light);
     nextPoll = 0;
+    pollAppearance();
 }
 } // namespace
 void initAppearance(bool lakes) {
@@ -125,21 +133,23 @@ void initAppearance(bool lakes) {
     automatic = loadView("sun_auto", mode) && mode == 1;
     if (!loadView(cacheKey(), week) || !week.valid()) week = {};
     pollAppearance();
+    redrawMode();
+}
+AppearanceMode appearanceMode() {
+    if (automatic) return AppearanceMode::Sunset;
+    return light() ? AppearanceMode::Light : AppearanceMode::Dark;
 }
 void toggleAppearance() {
-    setAuto(false);
-    apply(!light());
+    selectMode(nextAppearanceMode(appearanceMode()));
 }
 void appearanceOptions(lv_obj_t *parent) {
     auto row = panel::optionRow(parent, "Map appearance");
     const char *names[] = {"Light", "Dark", "Sunrise / sunset"};
-    const unsigned selected = automatic ? 2 : light() ? 0 : 1;
+    const unsigned selected = static_cast<unsigned>(appearanceMode());
     for (unsigned i = 0; i < 3; ++i) {
         panel::option(row, names[i], [](lv_event_t *e) {
             auto choice = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
-            setAuto(choice == 2);
-            if (choice != 2) apply(choice == 0);
-            pollAppearance();
+            selectMode(static_cast<AppearanceMode>(choice));
             panel::refreshDisplayPage();
         }, i, i == selected);
     }
