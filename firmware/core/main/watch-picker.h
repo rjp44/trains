@@ -8,8 +8,9 @@ inline void showUnwatch(lv_obj_t *list, lv_obj_t *label) {
     lv_label_set_text_fmt(label, "Unwatch %s", name);
     lv_obj_set_flag(lv_obj_get_parent(label), LV_OBJ_FLAG_HIDDEN, lv_dropdown_get_selected(list) == 0);
 }
-inline void watchPicker(lv_obj_t *parent, const std::string &names, unsigned selected, lv_event_cb_t changed) {
-    auto row = panel::optionRow(parent, "Watch station");
+inline void watchPicker(lv_obj_t *parent, const std::string &names, unsigned selected, lv_event_cb_t changed,
+                        const char *title = "Watch station") {
+    auto row = panel::optionRow(parent, title);
     auto dropdown = lv_dropdown_create(row);
     lv_obj_set_width(dropdown, 260);
     lv_dropdown_set_options(dropdown, names.c_str());

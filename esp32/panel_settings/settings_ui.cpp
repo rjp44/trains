@@ -8,6 +8,7 @@ namespace panel {
 namespace {
 enum class Page { App, Apps, Sound, Display, Wifi, About };
 void (*appPage)(lv_obj_t *);
+void (*soundOptions)(lv_obj_t *);
 void (*displayOptions)(lv_obj_t *);
 void (*apps)(lv_obj_t*);
 void (*about)(lv_obj_t*);
@@ -278,6 +279,7 @@ lv_obj_t *timePart(lv_obj_t *row, unsigned count, unsigned selected) {
     lv_dropdown_set_options(list, options.c_str());
     lv_dropdown_set_selected(list, selected);
     lv_obj_set_width(list, 70);
+    if (page == Page::Sound) lv_obj_set_height(list, 44);
     return list;
 }
 TimeInputs timeInputs(lv_obj_t *row, const char *name, unsigned minutes) {
@@ -288,11 +290,16 @@ TimeInputs timeInputs(lv_obj_t *row, const char *name, unsigned minutes) {
 }
 void scheduleRow(const char *title, DailyWindow schedule, unsigned index) {
     auto &fields = windowInputs[index];
-    fields.enable = lv_checkbox_create(content);
-    lv_checkbox_set_text(fields.enable, title);
-    lv_obj_set_style_pad_ver(fields.enable, 8, 0);
-    if (schedule.enabled) lv_obj_add_state(fields.enable, LV_STATE_CHECKED);
     auto *row = group(content, LV_FLEX_FLOW_ROW);
+    fields.enable = lv_checkbox_create(row);
+    lv_checkbox_set_text(fields.enable, title);
+    lv_obj_set_style_pad_ver(fields.enable, page == Page::Sound ? 12 : 8, 0);
+    if (schedule.enabled) lv_obj_add_state(fields.enable, LV_STATE_CHECKED);
+    if (page == Page::Display) row = group(content, LV_FLEX_FLOW_ROW);
+    else {
+        lv_obj_set_width(fields.enable, 116);
+        lv_obj_set_style_pad_column(row, 6, 0);
+    }
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     fields.from = timeInputs(row, "From", schedule.from);
     fields.to = timeInputs(row, "To", schedule.to);
@@ -310,7 +317,8 @@ void scheduleRow(const char *title, DailyWindow schedule, unsigned index) {
 }
 void soundOrDisplay() {
     if (page == Page::Sound) {
-        const char *names[] = {"Off", stopName, "All trains"};
+        if (soundOptions) label(content, "Bus and train sounds");
+        const char *names[] = {"Off", soundOptions ? "Stops only" : stopName, soundOptions ? "All buses and trains" : "All trains"};
         auto *row = group(content, LV_FLEX_FLOW_ROW_WRAP);
         for (unsigned i = 0; i < 3; ++i)
             button(
@@ -353,6 +361,7 @@ void soundOrDisplay() {
         auto *hint = label(content, "Touch anywhere for 5 minutes at normal brightness.");
         lv_obj_set_width(hint, lv_pct(100));
     } else {
+        if (soundOptions) soundOptions(content);
         label(content, "Quiet hours");
         const auto windows = quietWindows();
         for (unsigned i = 0; i < windows.size(); ++i) {
@@ -398,6 +407,7 @@ void render() {
 }
 } // namespace
 void setAppPage(void (*draw)(lv_obj_t *)) { appPage = draw; }
+void setSoundOptions(void (*draw)(lv_obj_t *)) { soundOptions = draw; }
 void setDisplayOptions(void (*draw)(lv_obj_t *)) { displayOptions = draw; }
 void refreshDisplayPage() { if (overlay && page == Page::Display) render(); }
 lv_obj_t *optionRow(lv_obj_t *parent, const char *title) {

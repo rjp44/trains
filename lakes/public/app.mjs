@@ -16,6 +16,7 @@ import {
   freshMs,
 } from './model.mjs';
 import { Timetable, hhmm, stopTitle, serviceSeconds, journeySummary } from './timetable.mjs';
+import { BusWatch } from './bus-watch.mjs';
 import { BusPaths, vehicleView, vehicleScale, placeVehicles } from './bus-layout.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -48,6 +49,7 @@ const [data, { lines: railways }, schedule] = await Promise.all([
 const timetable = schedule && new Timetable(schedule);
 const { frame } = data;
 const busPaths = new BusPaths(timetable, point => project(point, frame));
+const busWatch = new BusWatch(timetable, busPaths, p => project(p, frame), 111200 / frame.units);
 const routeMatches = new WeakMap();
 const [W, H] = [frame.width, frame.height];
 const positions = [
@@ -230,12 +232,13 @@ function drawStops(unit) {
   const visible = [];
   const halfWidth = (svg.clientWidth / 2 + 5) * unit,
     halfHeight = (svg.clientHeight / 2 + 5) * unit;
+  const pinned = selectedStop ?? watch.station?.bus ?? null;
   const ordered =
-    selectedStop === null
+    pinned === null
       ? stops
-      : [stops.find((s) => s.id === selectedStop), ...stops.filter((s) => s.id !== selectedStop)];
+      : [stops.find((s) => s.id === pinned), ...stops.filter((s) => s.id !== pinned)];
   for (const s of ordered) {
-    if (!stopVisible(s.id)) continue;
+    if (!stopVisible(s.id) && s.id !== watch.station?.bus) continue;
     const [x, y] = s.point;
     if (Math.abs(cx - x) > halfWidth || Math.abs(cy - y) > halfHeight) continue;
     if (visible.some(([px, py]) => Math.hypot(px - x, py - y) < 22 * unit)) continue;
@@ -253,6 +256,9 @@ function drawStops(unit) {
     );
     shape('title', {}, g, s.name + ' · Scheduled departures');
     shape('circle', { r: 12, fill: 'transparent' }, g);
+    if (s.id === watch.station?.bus) {
+      shape('circle', {r: 8.5, fill: 'var(--card)', stroke: '#ae5319', 'stroke-width': 2.5}, g);
+    }
     shape(
       'circle',
       {
@@ -529,6 +535,12 @@ function inspect(id) {
 function drawBoard(body, now) {
   const group = timetable.groups[selectedStop];
   body.append(text('span', 'Bus stop · ' + group.town, 'kicker'), text('strong', group.name));
+  const key = 'bus:' + group.refs[0];
+  const watching = watch.station?.id === key;
+  body.append(watchAction(watching ? 'Unwatch bus stop' : 'Watch bus stop', () => {
+    dismissDetail(false);
+    watch.watch(watching ? '' : key);
+  }));
   const board = timetable.departures(selectedStop, now, selectedRoutes.size ? selectedRoutes : null);
   if (!board.covered) {
     body.append(text('p', 'No timetable published here for this date.'));
@@ -540,7 +552,7 @@ function drawBoard(body, now) {
       'Scheduled departures · ' +
         (recorded() ? 'Replay ' : '') +
         londonTime(now).slice(0, 5) +
-        ' London · ≈ approximate',
+        ' · ≈ approximate',
     ),
   );
   const list = text('div', '', 'schedule-list');
@@ -668,7 +680,7 @@ function placeDetail() {
   }
   const ax = (mark.left + mark.right) / 2 - map.left,
     ay = (mark.top + mark.bottom) / 2 - map.top;
-  const margin = 8, top = margin;
+  const margin = 8, top = $('lakes-toolbar').offsetHeight + margin;
   const bottom = Math.max(top + 80, map.height - margin);
   box.style.maxHeight = Math.min(470, bottom - top) + 'px';
   const w = box.offsetWidth,
@@ -930,6 +942,39 @@ function drawMarkers() {
   }
   if (followedRing) markers.append(followedRing);
 }
+let scheduledCache;
+function busWatchCard(station, now) {
+  const group = station.bus;
+  const live = !fetchFailed && snapshot?.bus?.ok;
+  const [bus] = live ? busWatch.arrivals(snapshot.bus.vehicles, group, now, settings.busLead,
+    recorded() ? null : () => settings.sound.playBus()) : [];
+  const prefix = recorded() ? 'Replay · ' : '';
+  const minute = Math.floor(now / 60000);
+  if (scheduledCache?.minute !== minute || scheduledCache.group !== group || scheduledCache.feed !== snapshot?.bus) {
+    const tracked = new Map();
+    if (live) for (const v of snapshot.bus.vehicles) {
+      if (now-v.time >= freshMs || v.time > now+5000) continue;
+      const trip = timetable.match(v);
+      if (!trip || busWatch.history.get(v.id)?.time !== v.time) continue;
+      const day = Date.parse((v.serviceDate || timetable.serviceDay(v.departure)) + 'T00:00:00Z') / 86400000;
+      if (!tracked.has(trip)) tracked.set(trip, new Set());
+      tracked.get(trip).add(day);
+    }
+    scheduledCache = {group, minute, feed: snapshot?.bus, call: timetable.nextArrival(group, now, tracked)};
+  }
+  const {call} = scheduledCache;
+  if (bus && (bus.approach || !call || bus.eta <= call.eta)) return {head: bus.route, route: 'To ' + bus.destination,
+    running: prefix + (bus.approach ? 'Approaching · ' : '') +
+      (bus.source ? 'Expected ' : 'Estimated ') + londonTime(bus.eta).slice(0, 5)};
+  return call ? {head: call.trip.route, route: 'To ' + call.trip.destination, running: prefix + 'Scheduled ' + call.time}
+    : {route: 'Waiting for a bus', running: 'No upcoming service in the timetable'};
+}
+function updateMapClock() {
+  const replay = recorded();
+  const stamp = replay ? snapshot?.time : Date.now();
+  $('map-time').textContent = stamp ? londonTime(stamp).slice(0, 5) : '--:--';
+  $('map-mode').textContent = replay ? 'Replay' : 'Live';
+}
 function render() {
   const now = recorded() ? snapshot?.time : Date.now();
   const vehicles = visibleFixes(snapshot, now).filter(v => Object.hasOwn(routes, v.route));
@@ -939,11 +984,11 @@ function render() {
   if (following && !train && snapshot?.rail.ok && !fetchFailed) endFollow();
   if (train) {
     [cx,cy]=project(train.point,frame); fitOnResize=false; viewport();
-  } else if (!following && station) {
+  } else if (!following && station && station.bus == null) {
     const near=vehicles.filter(v=>railways[v.route] && !v.stale && (v.lastCode===station.id || v.nextCode===station.id));
     train=near[Math.floor(now/5000)%near.length];
   }
-  watch.show(train ? {head:railOperatorName(train.agency),route:train.destination ? 'To '+train.destination : train.label,
+  watch.show(!following && station?.bus != null ? busWatchCard(station, now || Date.now()) : train ? {head:railOperatorName(train.agency),route:train.destination ? 'To '+train.destination : train.label,
     context:following ? 'Following' : station.name,
     running:[train.last && 'Last '+train.last,train.next && 'Next '+train.next,train.stale && 'Last known'].filter(Boolean).join(' · ')}
     : following ? {context:'Following · awaiting rail report',route:lastDestination} : null,following ? ()=>{endFollow();render();} : null);
@@ -982,20 +1027,7 @@ function render() {
       : selectedRoutes.size && !fixes.length
         ? 'No vehicles reported for the selected routes.'
         : '';
-  const mapState = previewing && navigator.onLine ? 'Replay · awaiting live' :
-    recorded()
-      ? navigator.onLine
-        ? 'Replay'
-        : 'Offline replay'
-      : !navigator.onLine
-        ? 'Offline'
-        : problems
-          ? 'Feed unavailable'
-          : snapshot
-            ? 'Live'
-            : 'Connecting…';
-  $('map-status').textContent = mapState + (snapshot ? ' · ' + londonTime(snapshot.time).slice(0, 5) : '');
-  $('count').textContent = '(' + fixes.length + ')';
+  updateMapClock();
   const list = $('vehicles');
   list.replaceChildren();
   for (const v of fixes) {
@@ -1009,7 +1041,7 @@ function render() {
 }
 async function soundReports(token, trains) {
   const station=watch.station?.id, change=watchGeneration;
-  if(!station || following) return;
+  if(!station || watch.station.bus != null || following) return;
   const unknown = [];
   for (const v of trains) {
     if(v.lastCode!==station) continue;
@@ -1118,6 +1150,11 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => {
   if (!document.hidden && mode === 'live' && (snapshot || selectedStop !== null)) render();
 }, 10_000);
+function tickClock() {
+  if (!document.hidden && !recorded()) updateMapClock();
+  setTimeout(tickClock, 60000 - Date.now() % 60000);
+}
+tickClock();
 let initialTheme = 'light';
 try { if (localStorage.getItem('lakes.theme') === 'dark') initialTheme = 'dark'; } catch {}
 const nextFrame = document.createElement('button'); nextFrame.textContent = 'Next frame';
@@ -1128,7 +1165,14 @@ function endFollow() {
   following=null; lastDestination=''; watchGeneration++;
   if(watch.station) { [cx,cy]=watch.station.point; fitOnResize=false; viewport(); }
 }
-const watch=watchPanel('lakes',stations.map(s => ({...s, id: s.code})), 'WDM',document.querySelector('.lakes-surface'),()=>{endFollow();render();});
+const targets = [...stations.map(s => ({...s, id: s.code})),
+  ...stops.map(s => ({...s, bus: s.id, id: 'bus:' + timetable.groups[s.id].refs[0]})).sort((a,b) => a.name.localeCompare(b.name))];
+const watch = watchPanel('lakes', targets, 'WDM', document.querySelector('.lakes-surface'), () => {
+  busWatch.alerts.clear();
+  endFollow();
+  if (!watch.station) viewport();
+  render();
+}, 'Watch station or bus stop');
 const settings = panelSettings({
   id:'lakes', name:'Lakes Transit', toolbar:$('lakes-toolbar'), status:$('map-status'), map:document.querySelector('.lakes-surface'),
   initialTheme, applyTheme(value) {

@@ -107,13 +107,16 @@ void contacts(const TouchFrame &frame) {
     auto button = [&](Point p) {
         return toolbarButton(portrait ? p.y : p.x, logicalY(p), portrait ? 600 : 1024);
     };
+    auto onToolbar = [&](Point p) {
+        return isLakes ? button(p) != ToolbarButton::None : logicalY(p) < toolbarHeight;
+    };
     switch (gesture.sample(frame)) {
     case ContactEvent::PinchStart:
         scrolled = false;
         previousSpan = gesture.span;
         previousCentre = gesture.centre;
-        eligible = logicalY({frame.points[0].x, frame.points[0].y}) >= toolbarHeight &&
-                   logicalY({frame.points[1].x, frame.points[1].y}) >= toolbarHeight;
+        eligible = !onToolbar({frame.points[0].x, frame.points[0].y}) &&
+                   !onToolbar({frame.points[1].x, frame.points[1].y});
         pinched = false;
         break;
     case ContactEvent::PinchMove: {
@@ -141,7 +144,7 @@ void contacts(const TouchFrame &frame) {
     case ContactEvent::SingleEnd: {
         if (scrolled) { scrolled = false; break; }
         Point start = gesture.start, end = gesture.last;
-        if (logicalY(start) < toolbarHeight || logicalY(end) < toolbarHeight) {
+        if (onToolbar(start) || (!isLakes && onToolbar(end))) {
             if (gesture.dragged || button(start) != button(end)) break;
             if (isLakes) lakes::dismissDetails(now());
             if (button(end) == ToolbarButton::Settings) settings();

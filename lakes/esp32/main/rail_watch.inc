@@ -1,22 +1,43 @@
 std::vector<int> stationPlaces;
 int watchedPlace=-1, promptPlace=-1;
+uint8_t busLead = 0;
+struct BusAlertState { int64_t until = 0; bool early = false, approach = false; };
+std::map<std::string, BusAlertState> busAlerts;
+void busWatchCard(uint32_t now);
 std::string followedId, followTitle, followRunning;
 void returnToStation() {
     followedId.clear();
-    if(watchedPlace>=0) {
-        auto point=places[watchedPlace].point; cx=point.x/8.f;cy=point.y/8.f;
+    if(watchedPlace>=0 || watchedGroup>=0) {
+        auto point=watchedGroup>=0 ? groups[watchedGroup].point : places[watchedPlace].point; cx=point.x/8.f;cy=point.y/8.f;
     }
     dirty=true;
 }
 void selectStation(int i) {
-    watchedPlace=i;promptPlace=-1;
+    watchedPlace=i; watchedGroup=-1; promptPlace=-1; busAlerts.clear();
     char code[8]={};
     if(i>=0) std::snprintf(code,sizeof(code),"%s",places[i].code);
     transport::saveView("lakes_watch",code);
     returnToStation();
 }
+void selectBus(int group) {
+    if (group < 0) { selectStation(-1); return; }
+    const auto stop = std::find_if(stops.begin(), stops.end(), [&](const Stop &s) { return int(s.group) == group; });
+    if (stop == stops.end()) return;
+    char ref[32]{};
+    std::snprintf(ref, sizeof(ref), "%s", stop->ref);
+    transport::saveView("lakes_watch", ref);
+    watchedPlace = -1; watchedGroup = group; promptPlace = -1;
+    busAlerts.clear();
+    returnToStation();
+}
 void loadStation() {
-    char code[8]="WDM"; transport::loadView("lakes_watch",code);
+    char code[8]="WDM", ref[32]{};
+    watchedGroup = -1;
+    if (transport::loadView("lakes_watch",ref)) {
+        code[0] = 0;
+        ref[sizeof(ref)-1] = 0;
+        for (const auto &s : stops) if (!strcmp(s.ref, ref)) { watchedGroup = s.group; break; }
+    } else transport::loadView("lakes_watch",code);
     stationRoutes.assign(places.size(), 0);
     stationPlaces.clear();watchedPlace=-1;
     for(size_t i=0;i<places.size();++i) {
@@ -53,6 +74,7 @@ const Vehicle *watchTrain(uint32_t now) {
 }
 void watchCard(const Vehicle *v,uint32_t now) {
     const bool following=!followedId.empty();
+    if (watchedGroup >= 0 && !following) busWatchCard(now);
     if(v || following) {
         const int w=std::min(W-32,540), h=100, x=(W-w)/2, y=bottom-h-10;
         const std::string caption = following ? "Stop following" : "Unwatch " + std::string(places[watchedPlace].name);

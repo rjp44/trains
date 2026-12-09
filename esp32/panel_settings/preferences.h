@@ -23,5 +23,6 @@ void startBacklight();
 // Temporarily gate the LCD backlight during flash programming. Preserves the saved level.
 bool gateBacklight(bool off);
 void hornInit();
+void busAlert();
 void trainHorn(bool down, bool bookedStop);
 } // namespace panel

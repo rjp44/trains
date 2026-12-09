@@ -2,7 +2,8 @@ import { readSetting, saveSetting } from './appearance.mjs';
 import { timeWindow, inWindow } from './time-window.mjs';
 
 export function trainSound() {
-  let context, clip, pending = false, next = 0;
+  const clips = new Map();
+  let context, pending = false, next = 0;
   let mode = readSetting('sound', 'off'),
     volume = readSetting('volume', 70);
   const stored = readSetting('quietWindows');
@@ -10,15 +11,15 @@ export function trainSound() {
   let playing;
   const quiet = (now = Date.now()) => windows.some(w => inWindow(w, now));
 
-  function load() {
-    clip ??= fetch(new URL('./train-horn.wav', import.meta.url))
+  function load(file = 'train-horn.wav') {
+    if (!clips.has(file)) clips.set(file, fetch(new URL(file, import.meta.url))
       .then(response => {
         if (!response.ok) throw Error('Horn sample unavailable');
         return response.arrayBuffer();
       })
       .then(bytes => context.decodeAudioData(bytes))
-      .catch(() => { clip = undefined; return null; }); // Retry on the next gesture or arrival.
-    return clip;
+      .catch(() => { clips.delete(file); return null; })); // Retry on the next gesture or arrival.
+    return clips.get(file);
   }
   function unlock() {
     if (mode === 'off') return;
@@ -51,12 +52,13 @@ export function trainSound() {
       volume = value;
       saveSetting('volume', volume);
     },
-    async play(down, stops) {
+    playBus() { return this.play(true, true, "bus-alert.wav"); },
+    async play(down, stops, file) {
       if (!audible(stops) || pending || context.currentTime < next) return;
       pending = true;
       const requested = performance.now();
       try {
-        const buffer = await load();
+        const buffer = await load(file);
         if (!buffer || !audible(stops) || performance.now() - requested > 3500) return;
         const source = context.createBufferSource(), gain = context.createGain();
         source.buffer = buffer;

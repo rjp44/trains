@@ -39,7 +39,7 @@ export function routeBearing(path, distance) {
   return ((Math.atan2(b[0] - a[0], a[1] - b[1]) * 180) / Math.PI + 360) % 360;
 }
 
-function nearest(path, x, y, expected) {
+export function nearest(path, x, y, expected) {
   let best = Infinity,
     distance = 0;
   for (let i = 1; i < path.length; ++i) {

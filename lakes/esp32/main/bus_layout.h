@@ -35,6 +35,10 @@ inline float bearing(Path path, float distance) {
         b = pointAt(path, distance);
     return std::fmod(std::atan2(b.x - a.x, a.y - b.y) / radians + 360.f, 360.f);
 }
+// Interpolate the small elapsed interval before adding it to the epoch timestamp.
+inline int64_t passageTime(int64_t from, int64_t to, float fraction) {
+    return from + std::llround(double(to - from) * fraction);
+}
 struct Match {
     float distance = 0, error = INFINITY;
 };

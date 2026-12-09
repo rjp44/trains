@@ -25,7 +25,13 @@ with ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
                     vehicle = journey.findtext(ns+'VehicleRef')
                     loc = journey.find(ns+'VehicleLocation')
                     if loc is not None and vehicle:
-                        rows.append({'id': vehicle, 'route': line, 'lon': loc.findtext(ns+'Longitude'),
+                        calls = []
+                        for tag in ('MonitoredCall', 'OnwardCall', 'PreviousCall'):
+                            for call in journey.iter(ns + tag):
+                                calls.append({'next': tag == 'MonitoredCall', **{key: call.findtext(ns + field) for key, field in (
+                                    ('ref', 'StopPointRef'), ('expected', 'ExpectedArrivalTime'),
+                                    ('departed', 'ActualDepartureTime'), ('atStop', 'VehicleAtStop'))}})
+                        rows.append({'id': vehicle, 'route': line, 'calls': calls, 'lon': loc.findtext(ns+'Longitude'),
                                      'lat': loc.findtext(ns+'Latitude'), 'time': el.findtext(ns+'RecordedAtTime'),
                                      'destination': journey.findtext(ns+'DestinationName'),
                                      'bearing': journey.findtext(ns+'Bearing'),

@@ -132,6 +132,7 @@ void consumeFeed(uint32_t now) {
         } else
             failed();
     }
+    pollBusWatch(now);
 }
 bool decode(const char *body, Snapshot &out, bool trace) {
     std::unique_ptr<cJSON, decltype(&cJSON_Delete)> doc(cJSON_Parse(body), &cJSON_Delete);
@@ -168,6 +169,12 @@ bool decode(const char *body, Snapshot &out, bool trace) {
             v.terminus = str(row, "terminus");
             v.departure = str(row, "departure");
             v.serviceDate = str(row, "serviceDate");
+            const cJSON *call;
+            cJSON_ArrayForEach(call, field(row, "calls"))
+                v.busCalls.push_back({str(call, "ref"), int64_t(num(field(call, "eta"), 0)), bool(cJSON_IsTrue(field(call, "atStop"))), bool(cJSON_IsTrue(field(call, "next")))});
+            const auto *departed = field(row, "lastDeparture");
+            v.departedRef = str(departed, "ref");
+            v.departedTime = int64_t(num(field(departed, "time"), 0));
             v.bearing = num(field(row, "bearing"));
             v.direction = num(field(row, "direction"), 0);
             v.last = str(row, "last");

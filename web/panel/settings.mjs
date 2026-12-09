@@ -165,7 +165,9 @@ export function panelSettings({
       input.type = 'time';
       input.value = initialTime;
       input.setAttribute('aria-label', name + ' ' + caption.toLowerCase());
-      label.append(caption, input);
+      const captionText = document.createElement('span');
+      captionText.textContent = caption;
+      label.append(captionText, input);
       row.append(label);
       return input;
     }
@@ -182,11 +184,11 @@ export function panelSettings({
   const sound = trainSound();
   const soundChoice = choices(
     pages.Sound,
-    'Train horn',
+    id === 'lakes' ? 'Bus and train sounds' : 'Train horn',
     [
       ['off', 'Off'],
-      ['stops', 'Stopping trains'],
-      ['all', 'All trains'],
+      ['stops', id === 'lakes' ? 'Stops only' : 'Stopping trains'],
+      ['all', id === 'lakes' ? 'All buses and trains' : 'All trains'],
     ],
     (v) => {
       sound.select(v);
@@ -195,9 +197,24 @@ export function panelSettings({
   );
   soundChoice(sound.mode);
   slider(pages.Sound, 'Volume', 0, sound.volume, (value) => sound.level(value));
+  let busLead = 0;
+  if (id === 'lakes') {
+    const title = 'Alert before a bus arrives at the watched stop';
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', title);
+    select.add(new Option('Off', '0'));
+    for (let i = 1; i <= 60; ++i) select.add(new Option(i + (i === 1 ? ' minute' : ' minutes'), String(i)));
+    const saved = Number(readSetting('lakes.busLead', 0));
+    busLead = Number.isInteger(saved) && saved >= 0 && saved <= 60 ? saved : 0;
+    select.value = String(busLead);
+    select.onchange = () => { busLead = Number(select.value); saveSetting('lakes.busLead', busLead); };
+    pages.Sound.append(settingGroup(title, select));
+  }
   const quietRows = Array.from({length: 3}, (_, i) =>
     scheduleRow('Window ' + (i + 1), sound.quietWindow(i), value => sound.setQuietWindow(i, value)));
-  pages.Sound.append(settingGroup('Quiet hours', ...quietRows));
+  const quietGroup = settingGroup('Quiet hours', ...quietRows);
+  quietGroup.classList.add('quiet-hours');
+  pages.Sound.append(quietGroup);
 
   toolbar.classList.add('transport-toolbar');
   const gear = document.createElement('button'),
@@ -211,9 +228,12 @@ export function panelSettings({
   gear.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 .6-1h4.8l.6 2.5 2 .9 2.3-.8 2.3 4-1.7 1.8v2.5l1.7 1.9-2.3 4-2.4-.8-2 .9-.5 2.5H9.6l-.6-2.5-2-.9-2.3.8-2.3-4 1.7-1.9v-2.5L2.4 8.6l2.3-4 2.4.8 2-.9Z"/><circle cx="12" cy="11.8" r="3.1"/></svg>';
   middle.className = 'transport-caption';
-  const caption = document.createElement('strong');
-  caption.textContent = name;
-  middle.append(caption, status);
+  if (id !== 'lakes') {
+    const caption = document.createElement('strong');
+    caption.textContent = name;
+    middle.append(caption);
+  }
+  middle.append(status);
   toolbar.replaceChildren(gear, middle, theme);
   function close() {
     if (dialog.open) dialog.close();
@@ -395,5 +415,5 @@ export function panelSettings({
   solar.href = 'https://open-meteo.com/';
   solar.textContent = 'Sunrise and sunset from Open-Meteo';
   pages.About.append(version, made, settingGroup('Data sources', credit), solar);
-  return { close, sound };
+  return { close, sound, get busLead() { return busLead; } };
 }

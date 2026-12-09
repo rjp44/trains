@@ -49,7 +49,9 @@ if(BUILD_TESTING AND PANEL_WIDTH EQUAL 1024 AND PANEL_HEIGHT EQUAL 600)
     add_executable(hemel-horn-test standalone/horn-test.cpp)
     target_include_directories(hemel-horn-test PRIVATE component panel_settings)
     target_compile_features(hemel-horn-test PRIVATE cxx_std_17)
-    target_compile_definitions(hemel-horn-test PRIVATE HORN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../web/panel/train-horn.wav")
+    target_compile_definitions(hemel-horn-test PRIVATE
+        HORN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../web/panel/train-horn.wav"
+        BUS_ALERT_FILE="${CMAKE_CURRENT_SOURCE_DIR}/../web/panel/bus-alert.wav")
     add_executable(panel-settings-test standalone/settings-test.cpp panel_settings/settings_ui.cpp)
     target_include_directories(panel-settings-test PRIVATE panel_settings)
     target_link_libraries(panel-settings-test PRIVATE lvgl::lvgl)

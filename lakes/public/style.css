@@ -543,6 +543,10 @@ aside {
 #vehicle-info > :not(.schedule-list) {
   flex-shrink: 0;
 }
+#vehicle-info .watch-action {
+  min-height: 44px;
+  align-self: flex-start;
+}
 #vehicle-info > .kicker,
 .card-meta {
   min-height: 22px;
@@ -750,18 +754,6 @@ body.map-only {
   left: calc(9px + env(safe-area-inset-left));
   right: calc(9px + env(safe-area-inset-right));
 }
-#map-status {
-  display: none;
-}
-.map-only #map-status {
-  display: block;
-  font: 600 10px var(--mono);
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  padding: 3px 7px;
-}
 @media (pointer: coarse) {
   #routes .route,
   .map-tools .icon {
@@ -789,9 +781,35 @@ body.map-only {
 }
 
 .map-panel {display:flex;flex-direction:column;}
-#lakes-toolbar {flex:none;}
+#lakes-toolbar {
+  position: absolute;
+  inset: 0 0 auto;
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+}
+#lakes-toolbar button { pointer-events: auto; }
+#lakes-toolbar #map-status {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--ink);
+  -webkit-text-stroke: 3px var(--halo);
+  paint-order: stroke fill;
+}
+#map-time {
+  font: 700 28px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#map-mode {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  font: 500 12px/1.3 system-ui, sans-serif;
+}
 .lakes-surface {position:relative;flex:1;min-height:0;}
-.transport-caption #map-status {display:inline;color:inherit;border:0;background:none;}
 .settings-content #routes {display:flex;flex-wrap:wrap;background:none;border:0;padding:0;box-shadow:none;}
 .settings-content #routes .route {height:auto;border:1px solid var(--tp-line);border-bottom:3px solid var(--accent);background:var(--tp-control);color:var(--tp-ink);}
 .settings-content #routes .route[aria-pressed=true] {background:var(--tp-active);color:var(--tp-on);}

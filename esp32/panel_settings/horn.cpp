@@ -12,24 +12,28 @@
 namespace {
 extern const uint8_t wavStart[] asm("_binary_train_horn_wav_start");
 extern const uint8_t wavEnd[] asm("_binary_train_horn_wav_end");
+extern const uint8_t busStart[] asm("_binary_bus_alert_wav_start");
+extern const uint8_t busEnd[] asm("_binary_bus_alert_wav_end");
 constexpr unsigned block = 128;
 struct Entry {
     uint32_t tick;
     hemel::Direction direction;
-    bool bookedStop;
+    bool bookedStop, bus;
 };
 constexpr gpio_num_t mute = GPIO_NUM_30;
 QueueHandle_t entries;
 i2s_chan_handle_t tx;
 
-bool play(hemel::Direction direction, unsigned volume) {
+bool play(const Entry &entry, unsigned volume) {
     int16_t pcm[block * 2];
-    const auto *samples = wavStart + horn::headerBytes;
-    const unsigned frames = (wavEnd - samples) / horn::bytesPerFrame;
+    const auto *samples = (entry.bus ? busStart : wavStart) + horn::headerBytes;
+    const auto frameBytes = entry.bus ? sizeof(int16_t) : horn::bytesPerFrame;
+    const unsigned frames = ((entry.bus ? busEnd : wavEnd) - samples) / frameBytes;
     for (unsigned offset = 0; offset < frames; offset += block) {
         if (panel::quietNow()) break;
         const unsigned n = std::min(block, frames - offset);
-        horn::render(samples, direction, offset, n, pcm);
+        if (entry.bus) horn::renderMono(samples, offset, n, pcm);
+        else horn::render(samples, entry.direction, offset, n, pcm);
         if (volume < 100)
             for (unsigned i = 0; i < n * 2; ++i)
                 pcm[i] = int(pcm[i]) * int(volume) / 100;
@@ -55,12 +59,12 @@ void playback(void *) {
             continue;
         }
         gpio_set_level(mute, 0);
-        const bool ok = play(entry.direction, gain);
+        const bool ok = play(entry, gain);
         gpio_set_level(mute, 1);
         i2s_channel_disable(tx);
         if (ok)
-            ESP_LOGI("horn", "%s station entry played",
-                     entry.direction == hemel::Direction::Down ? "Down" : "Up");
+            ESP_LOGI("horn", "%s alert played",
+                     entry.bus ? "Bus" : entry.direction == hemel::Direction::Down ? "Down train" : "Up train");
         else
             ESP_LOGW("horn", "I2S output interrupted");
     }
@@ -90,11 +94,16 @@ void panel::hornInit() {
     entries = nullptr;
     ESP_LOGW("horn", "Speaker unavailable");
 }
+void panel::busAlert() {
+    const Entry entry{xTaskGetTickCount(), hemel::Direction::Down, true, true};
+    if (entries && sound() != Sound::Off && volume() && !quietNow())
+        xQueueSend(entries, &entry, 0);
+}
 void panel::trainHorn(bool down, bool bookedStop) {
     if (sound() == Sound::Off || !volume() || (sound() == Sound::Stops && !bookedStop) || quietNow())
         return;
     const Entry entry{xTaskGetTickCount(), down ? hemel::Direction::Down : hemel::Direction::Up,
-                      bookedStop};
+                      bookedStop, false};
     if (entries)
         xQueueSend(entries, &entry, 0);
 }

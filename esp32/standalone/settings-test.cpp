@@ -51,6 +51,10 @@ void exercise(int width, int height) {
     panel::setAppPage([](lv_obj_t *parent) { panel::optionRow(parent, "View"); });
     panel::setAppsPage([](lv_obj_t *) {});
     panel::setAboutPage([](lv_obj_t *) {});
+    const bool lakes = width == 600;
+    panel::setSoundOptions(lakes ? +[](lv_obj_t *parent) {
+        panel::optionRow(parent, "Alert before a bus arrives at the watched stop");
+    } : nullptr);
     unsigned previousScans = scans;
     panel::openSettings([] { closed = true; }, "Stopping trains only");
     assert(named("View") && !named("Hidden network") && scans == previousScans);
@@ -105,11 +109,11 @@ void exercise(int width, int height) {
     tap("Test open");
     assert(joined == "Test open" && key.empty());
     tap("Sound");
-    for (const char *s : {"Off", "Stopping trains only", "All trains"}) {
-        tap(s);
-        assert(mode == (!strcmp(s, "Off")          ? panel::Sound::Off
-                        : !strcmp(s, "All trains") ? panel::Sound::All
-                                                   : panel::Sound::Stops));
+    assert(bool(named("Bus and train sounds")) == lakes);
+    const char *modes[] = {"Off", lakes ? "Stops only" : "Stopping trains only", lakes ? "All buses and trains" : "All trains"};
+    for (int i = 0; i < 3; ++i) {
+        tap(modes[i]);
+        assert(mode == panel::Sound(i));
     }
     auto adjust = [](int n) {
         auto *slider = find(lv_layer_top(), &lv_slider_class);
@@ -122,6 +126,34 @@ void exercise(int width, int height) {
     assert(gain == 45);
     auto *quietEnable = find(lv_layer_top(), &lv_checkbox_class);
     assert(quietEnable && !strcmp(lv_checkbox_get_text(quietEnable), "Window 1"));
+    // Every window must fit across the real panel, including the last minute picker.
+    lv_obj_update_layout(quietEnable);
+    auto *firstRow = lv_obj_get_parent(quietEnable);
+    int lastBottom = 0;
+    for (unsigned i = 0; i < quiet.size(); ++i) {
+        auto *row = lv_obj_get_sibling(firstRow, i);
+        auto *check = lv_obj_get_child(row, 0);
+        assert(lv_obj_check_type(check, &lv_checkbox_class));
+        assert(std::string(lv_checkbox_get_text(check)) == "Window " + std::to_string(i + 1));
+        lv_area_t bounds;
+        lv_obj_get_coords(check, &bounds);
+        const int centre = (bounds.y1 + bounds.y2) / 2;
+        assert(bounds.y1 > lastBottom);
+        lastBottom = bounds.y2;
+        int right = bounds.x2;
+        unsigned pickers = 0;
+        for (unsigned j = 1; j < lv_obj_get_child_count(row); ++j) {
+            auto *item = lv_obj_get_child(row, j);
+            lv_obj_get_coords(item, &bounds);
+            assert(bounds.y1 <= centre && centre <= bounds.y2 && bounds.x1 > right && bounds.x2 < width);
+            right = bounds.x2;
+            if (lv_obj_check_type(item, &lv_dropdown_class)) {
+                ++pickers;
+                assert(lv_obj_get_height(item) >= 44);
+            }
+        }
+        assert(pickers == 4);
+    }
     tapControl(quietEnable);
     assert(quiet[0].enabled && !quiet[1].enabled && !quiet[2].enabled);
     tapControl(quietEnable);

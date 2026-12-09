@@ -42,6 +42,7 @@ export class Timetable {
     this.firstDay = dayNumber(this.start);
     this.lastDay = dayNumber(this.end);
     this.boards = this.groups.map(() => []);
+    this.arrivalCalls = this.groups.map(() => []);
     this.routesAt = this.groups.map(() => new Set());
     for (const trip of this.trips) {
       const calls = this.patterns[trip.pattern];
@@ -51,6 +52,7 @@ export class Timetable {
         const [ref, , dep, pickup, exact] = calls[i];
         const group = this.stops[ref].group;
         this.routesAt[group].add(trip.route);
+        if (pickup || calls[i][5]) this.arrivalCalls[group].push({trip, seconds: trip.start + calls[i][1]});
         if (i + 1 < calls.length) {
           const next = this.stops[calls[i + 1][0]].group;
           if (next !== group) nextGroup = next;
@@ -81,6 +83,21 @@ export class Timetable {
       matched = trip;
     }
     return matched;
+  }
+  nextArrival(group, instant, tracked) {
+    const clock = localClock(instant), today = dayNumber(clock.date);
+    let best = clock.seconds + 7 * 86400, result = null;
+    for (const {trip, seconds} of this.arrivalCalls[group]) {
+      for (let day = today - 1; day <= Math.min(today + 7, this.lastDay); day++) {
+        const at = (day - today) * 86400 + seconds;
+        if (at < clock.seconds || at >= best || !this.active(trip, day) || tracked.get(trip)?.has(day)) continue;
+        best = at;
+        const d = Math.floor(at / 86400);
+        const prefix = d === 0 ? '' : d === 1 ? 'Tomorrow ' : shortDate.format((today + d) * dayMs) + ' ';
+        result = {trip, eta: instant + (at - clock.seconds) * 1000, time: prefix + hhmm(at)};
+      }
+    }
+    return result;
   }
   departures(group, instant, routes) {
     const selected = typeof routes === 'string' ? new Set([routes]) : routes;

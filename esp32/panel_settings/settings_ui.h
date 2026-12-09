@@ -4,6 +4,7 @@ namespace panel {
 // Use from the app's display thread.
 void openSettings(void (*onClose)(), const char *stopsLabel);
 void setAppPage(void (*draw)(lv_obj_t *));
+void setSoundOptions(void (*draw)(lv_obj_t *));
 void setDisplayOptions(void (*draw)(lv_obj_t *));
 void refreshDisplayPage();
 lv_obj_t *optionRow(lv_obj_t *parent, const char *title);

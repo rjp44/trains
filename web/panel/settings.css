@@ -240,6 +240,15 @@
   .settings-schedule { grid-template-columns: 1fr 1fr; gap: 5px 10px; }
   .settings-schedule label:first-child { grid-column: 1 / -1; }
   .settings-schedule input[type='time'] { width: 100%; }
+  .quiet-hours .settings-schedule {
+    grid-template-columns: max-content repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .quiet-hours .settings-schedule label { grid-column: auto; white-space: nowrap; gap: 4px; }
+}
+@media (max-width: 400px) {
+  .quiet-hours .settings-schedule label span { display: none; }
+  .quiet-hours .settings-schedule label:last-child::before { content: '–'; }
 }
 .download-item {
   border-top: 1px solid var(--tp-line);

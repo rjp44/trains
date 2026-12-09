@@ -1,10 +1,10 @@
 import { readSetting, saveSetting } from './appearance.mjs';
 import { settingGroup } from './settings.mjs';
 
-export function watchPanel(app, stations, fallback, host, change) {
+export function watchPanel(app, stations, fallback, host, change, title = 'Watch station') {
   const key = app + '.watch';
   const select = document.createElement('select');
-  select.setAttribute('aria-label', 'Watch station');
+  select.setAttribute('aria-label', title);
   select.append(new Option('Off', ''), ...stations.map((s) => new Option(s.name, s.id)));
   const saved = readSetting(key, fallback);
   select.value = saved === '' || stations.some((s) => s.id === saved) ? saved : fallback;
@@ -62,9 +62,10 @@ export function watchPanel(app, stations, fallback, host, change) {
       [caption, stop ? info.context : 'Watching ' + stationName],
       [heading, [info.head, info.route].filter(Boolean).join(' · ')],
       [running, info.running || ''],
-      [cardAction, stop ? 'Stop following' : 'Unwatch ' + stationName],
+      [cardAction, stop ? 'Stop following' : select.value.startsWith('bus:') ? 'Unwatch' : 'Unwatch ' + stationName],
     ])
       if (el.textContent !== value) el.textContent = value;
+    cardAction.setAttribute('aria-label', stop ? 'Stop following' : 'Unwatch ' + stationName);
     cardAction.onclick = stop || stopWatching;
   }
   return {
@@ -73,7 +74,7 @@ export function watchPanel(app, stations, fallback, host, change) {
     },
     watch,
     show,
-    group: settingGroup('Watch station', select, unwatch),
+    group: settingGroup(title, select, unwatch),
   };
 }
 

@@ -94,7 +94,7 @@ Rect placeCard(int w, int h) {
          {Rect{anchor.x + anchor.w + gap, ay - h / 2, w, h}, Rect{anchor.x - gap - w, ay - h / 2, w, h},
           Rect{ax - w / 2, anchor.y - gap - h, w, h}, Rect{ax - w / 2, anchor.y + anchor.h + gap, w, h}}) {
         int x = std::clamp(r.x, margin, W - margin - w),
-            y = std::clamp(r.y, top + margin, bottom - margin - h);
+            y = std::clamp(r.y, transport::toolbarHeight + margin, bottom - margin - h);
         int cost = std::abs(x - r.x) + std::abs(y - r.y);
         if (overlaps({x, y, w, h}, anchor))
             cost += 10000;
@@ -113,7 +113,7 @@ void card() {
     int badgeW = cardWidth(badge, .9f) + 16;
     int w = std::max(badgeW + cardWidth(subtitle, caption) + 59, cardWidth(title, heading) + 2 * pad);
     const bool canFollow=section=="Rail position estimate";
-    w = std::max(w, cardWidth(section, caption) + 2 * pad + (canFollow?75:0));
+    w = std::max(w, cardWidth(section, caption) + 2 * pad + (canFollow || stopSelection >= 0 ? 98 : 0));
     for (const auto &r : details) {
         int fixed = 2 * pad + (r.time.empty() ? 0 : timeCol) + (r.hidden ? toggleCol : 0);
         w = std::max(w, fixed + std::max(cardWidth(r.name, 1), cardWidth(r.note, caption)));
@@ -134,7 +134,7 @@ void card() {
         lines.push_back({std::move(names), std::move(notes), h});
         contentH += h;
     }
-    int maxH = std::min(bottom - top - 16, 482);
+    int maxH = std::min(bottom - transport::toolbarHeight - 16, 482);
     int h = std::min(maxH, headerH + contentH + 9);
     cardBox = placeCard(w, h);
     const int x = cardBox.x, y = cardBox.y, listY = y + headerH, endY = y + h - 8;
@@ -194,6 +194,11 @@ void card() {
     cardRect(x + pad, listY - 1, w - 2 * pad, 1, blend(surface, edge, 165));
     hits.push_back({cardBox, CardBody, -1});
     hits.push_back({{x + w - 40, y + 2, 38, 38}, Close, -1});
+    if (stopSelection >= 0) {
+        const bool watched = stopSelection == watchedGroup;
+        cardLabel(x+w-pad-76,ty+3,watched ? "Unwatch" : "Watch",ink,.87f,true);
+        hits.push_back({{x+w-pad-86,ty-16,90,40},WatchBus,watched ? -1 : stopSelection});
+    }
     if(canFollow) {
         cardLabel(x+w-pad-54,ty+3,"Follow",ink,.87f,true);
         hits.push_back({{x+w-pad-70,ty-6,75,34},FollowTrain,-1});

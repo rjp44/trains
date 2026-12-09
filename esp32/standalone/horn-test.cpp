@@ -9,6 +9,26 @@
 
 namespace {
 using Samples = std::vector<int16_t>;
+bool busClipPlaysInStereo() {
+    std::ifstream file(BUS_ALERT_FILE, std::ios::binary);
+    const std::vector<uint8_t> wav{std::istreambuf_iterator<char>(file), {}};
+    if (wav.size() <= horn::headerBytes || std::memcmp(wav.data()+36, "data", 4)) return false;
+    auto le16 = [&](size_t n) { return wav[n] | unsigned(wav[n+1]) << 8; };
+    if (le16(20) != 1 || le16(22) != 1 || le16(24) != horn::rate || le16(26) != 0 || le16(34) != 16)
+        return false;
+    const auto *samples = wav.data() + horn::headerBytes;
+    unsigned frames = (wav.size() - horn::headerBytes) / sizeof(int16_t);
+    if (frames != 12 * horn::rate) return false;
+    for (unsigned offset = 0; offset < frames; offset += 128) {
+        int16_t stereo[256];
+        unsigned n = std::min(128u, frames-offset);
+        horn::renderMono(samples, offset, n, stereo);
+        for (unsigned i = 0; i < n; ++i)
+            if (stereo[2*i] != stereo[2*i+1] ||
+                std::memcmp(&stereo[2*i], samples + 2*(offset+i), sizeof(int16_t))) return false;
+    }
+    return true;
+}
 double energy(const Samples &pcm, unsigned ch, unsigned first, unsigned count) {
     double sum = 0;
     for (unsigned i = first; i < first + count; ++i) {
@@ -42,6 +62,7 @@ bool tonalRelease(const Samples &pcm, unsigned ch, unsigned start, unsigned tail
 }
 
 int main(int argc, char **argv) {
+    if (!busClipPlaysInStereo()) return 1;
     std::ifstream file(HORN_FILE, std::ios::binary);
     const std::vector<uint8_t> wav{std::istreambuf_iterator<char>(file), {}};
     if (wav.size() < horn::headerBytes || std::memcmp(wav.data(), "RIFF", 4) ||

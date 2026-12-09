@@ -31,7 +31,9 @@
         </div>
       </header>
       <section class="map-panel" aria-label="Lake District transport map">
-        <div id="lakes-toolbar"></div>
+        <div id="lakes-toolbar">
+          <div id="map-status"><time id="map-time"></time><span id="map-mode"></span></div>
+        </div>
         <div class="lakes-surface">
         <svg
           id="map"
@@ -421,7 +423,6 @@
         <div class="north" aria-label="North up"><i></i>N</div>
         <div class="map-foot">
           <span id="scale"></span>
-          <span id="map-status"></span>
           <details id="credits">
             <summary>Map notes &amp; credits</summary>
             <div>
@@ -470,7 +471,7 @@
           <output id="record-time"></output>
         </div>
         <details class="list">
-          <summary>Vehicles on map <span id="count"></span></summary>
+          <summary>Vehicles on map</summary>
           <div id="vehicles"></div>
         </details>
         <div id="status" role="status"></div>

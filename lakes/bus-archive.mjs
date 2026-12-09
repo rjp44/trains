@@ -30,14 +30,17 @@ export function readBusArchive(buffer) {
   const rows = [],
     stack = [],
     parser = new SaxesParser();
-  let row, updated, field, value;
+  const callTags = new Set(['MonitoredCall', 'OnwardCall', 'PreviousCall']);
+  const callFields = { StopPointRef: 'ref', ExpectedArrivalTime: 'expected', ActualDepartureTime: 'departed', VehicleAtStop: 'atStop' };
+  let row, updated, field, value, call;
   parser.on('opentag', (tag) => {
     const name = tag.name.split(':').pop();
     const parent = stack.at(-1);
     stack.push(name);
     if (name === 'VehicleActivity') row = {};
+    if (row && callTags.has(name)) call = {};
     field = row
-      ? fields[parent]?.[name]
+      ? (call && callTags.has(parent) ? callFields[name] : fields[parent]?.[name])
       : !updated && name === 'ResponseTimestamp' && parent === 'ServiceDelivery'
         ? 'updated'
         : null;
@@ -50,9 +53,15 @@ export function readBusArchive(buffer) {
   parser.on('cdata', append);
   parser.on('closetag', () => {
     if (field === 'updated') updated = value.trim();
-    else if (field && row) row[field] = value.trim();
+    else if (field && row) (call || row)[field] = value.trim();
     field = null;
-    if (stack.pop() !== 'VehicleActivity') return;
+    const tag = stack.pop();
+    if (callTags.has(tag) && call) {
+      if (tag === 'MonitoredCall') call.next = true;
+      if (call.ref && (call.expected || call.departed || call.atStop === 'true')) (row.calls ??= []).push(call);
+      call = null;
+    }
+    if (tag !== 'VehicleActivity') return;
     row.route ||= row.line;
     if (
       row.operator === 'SCCU' &&

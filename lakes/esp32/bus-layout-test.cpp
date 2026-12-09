@@ -4,6 +4,8 @@
 using namespace lakes::bus;
 
 int main() {
+    constexpr int64_t gpsTime = 1796817880000;
+    assert(passageTime(gpsTime, gpsTime + 40000, .5f) == gpsTime + 20000);
     const Vertex east[] = {{0, 800, 0}, {2160, 800, 270}};
     const Vertex north[] = {{1080, 2000, 0}, {1080, 0, 250}};
     std::vector<Path> paths{{east, 2}, {north, 2}};

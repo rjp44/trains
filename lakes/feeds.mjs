@@ -27,7 +27,18 @@ export function busFixes(rows) {
     const id = 'bus-' + row.id;
     if (fixes.has(id) && fixes.get(id).time >= time) continue;
     const bearing = row.bearing == null || String(row.bearing).trim() === '' ? NaN : Number(row.bearing);
+    const calls = [];
+    let lastDeparture;
+    for (const call of row.calls || []) {
+      if (!call.ref) continue;
+      const departed = Date.parse(call.departed), expected = Date.parse(call.expected);
+      if (departed <= time && (!lastDeparture || departed > lastDeparture.time))
+        lastDeparture = { ref: call.ref, time: departed };
+      else if (Number.isFinite(expected) || call.atStop === 'true')
+        calls.push({ref: call.ref, ...(call.next && {next: true}), ...(Number.isFinite(expected) && {eta: expected}), ...(call.atStop === 'true' && {atStop: true})});
+    }
     fixes.set(id, {
+      ...(calls.length && {calls}), ...(lastDeparture && {lastDeparture}),
       id,
       route,
       point,

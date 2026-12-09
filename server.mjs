@@ -41,6 +41,7 @@ const feed = createLiveFeed(layout, {
 const files = {
   ...Object.fromEntries(['settings.mjs','settings.css','appearance.mjs','time-window.mjs','downloads.mjs','gestures.mjs','horn.mjs','watch.mjs'].map(name =>
     ['/panel/'+name, ['../web/panel/'+name, name.endsWith('.css') ? 'text/css' : 'text/javascript']])),
+  '/panel/bus-alert.wav': ['../web/panel/bus-alert.wav', 'audio/wav'],
   '/panel/train-horn.wav': ['../web/panel/train-horn.wav', 'audio/wav'],
   '/': ['index.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],

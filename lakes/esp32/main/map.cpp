@@ -75,20 +75,22 @@ uint16_t *pixels;
 int W = 600, H = 1024;
 bool portrait = true, dark = false, dirty = true, liveFailed = false, manualReplay = false,
      haveLive = false;
-uint32_t updated = 0, lastDraw = 0, replayAt = 0;
+constexpr uint32_t redrawPeriod = 15000;
+uint32_t updated = 0, lastDraw = 0, replayAt = 0, nextDrawIn = redrawPeriod;
 int replayFrame = 0, count = 0, stopSelection = -1;
 std::string selection;
 Snapshot latest, recorded;
 unsigned mask = 0;
 float zoom = 1, cx = mapW * .5f, cy = mapH * .5f;
-int top, bottom;
+constexpr int top = 0;
+int bottom, watchedGroup = -1;
 float scale;
 enum Action {
     Marker,
     BusStop,
     Close,
     CardBody,
-    RailStation, WatchStation, FollowTrain, StopFollowing,
+    RailStation, WatchStation, WatchBus, FollowTrain, StopFollowing,
     ToggleStops
 };
 struct Rect {
@@ -167,7 +169,6 @@ int sy(double y) { return std::lround((y - cy) * scale + (top + bottom) * .5); }
 void layout() {
     W = portrait ? 600 : 1024;
     H = portrait ? 1024 : 600;
-    top = transport::toolbarHeight;
     bottom = H;
     scale = std::min((W - 40.f) / mapW, (bottom - top - 28.f) / mapH) * zoom;
 }
@@ -304,9 +305,12 @@ void geography() {
         }
     }
     std::vector<Rect> drawn;
-    for (unsigned i = 0; i < std::size(groups); i++) {
+    // Reserve the watched stop's marker before nearby stops compete for space.
+    for (int n = -1; n < int(groups.size()); ++n) {
+        const int i = n < 0 ? watchedGroup : n;
+        if (i < 0 || (n >= 0 && i == watchedGroup)) continue;
         const auto &g = groups[i];
-        if (mask && !(g.mask & mask))
+        if (i != watchedGroup && mask && !(g.mask & mask))
             continue;
         int x = sx(g.point.x / 8.f), y = sy(g.point.y / 8.f);
         Rect b{x - 8, y - 8, 17, 17};
@@ -314,6 +318,10 @@ void geography() {
             continue;
         if (std::any_of(drawn.begin(), drawn.end(), [&](Rect v) { return overlaps(b, v); }))
             continue;
+        if (i == watchedGroup) {
+            rect(x-8,y-8,17,17,color(0xae5319));
+            rect(x-6,y-6,13,13,paper);
+        }
         rect(x - 3, y - 3, 7, 7, muted);
         rect(x - 2, y - 2, 5, 5, paper);
         drawn.push_back(b);
@@ -536,12 +544,13 @@ const Trip *match(const Vehicle &v) {
     }
     return found;
 }
-void locateBuses(Snapshot &snapshot) {
+#include "bus_watch.inc"
+void locateBuses(Snapshot &snapshot, const Snapshot *previous = nullptr) {
     if (busPaths.empty()) return;
     for (auto &v : snapshot.vehicles) {
         if (v.route >= 8) continue;
         const bus::Point fix{float(v.x), float(v.y)};
-        if (const auto *trip = match(v)) {
+        if (const auto *trip = match(v); trip && unsigned(trip->path) < busPaths.size()) {
             const auto &pattern = patterns[trip->pattern];
             int duration = calls[pattern.offset + pattern.count - 1].arrival;
             auto start = departure(v.departure);
@@ -549,7 +558,9 @@ void locateBuses(Snapshot &snapshot) {
             float expected = duration > 0 ? std::clamp(float((elapsed.day - start.day)*86400 +
                 elapsed.second - start.second) / duration, 0.f, 1.f) : -1.f;
             v.path = trip->path;
-            v.along = bus::nearest(busPaths[v.path], fix, expected).distance;
+            auto location = bus::nearest(busPaths[v.path], fix, expected);
+            v.along = location.distance;
+            if (location.error * 111200 / units <= 180) trackBus(v, *trip, previous);
             continue;
         }
         int bestRank = -1;
@@ -716,14 +727,26 @@ void fillDetails(uint32_t now) {
     }
 }
 #include "map_card.inc"
-void toolbar(uint32_t now) {
-    rect(0, 0, W, top, paper);
-    auto clock = london(clockMs(now));
-    std::string status = replaying() ? (manualReplay ? "Replay" : "Replay / Wi-Fi") :
-        liveFailed ? "Feed offline" : (!latest.busOk || !latest.railOk ? "Partial feed" : "Live");
-    status += "  " + hhmm(clock.second) + "  (" + std::to_string(count) + ")";
-    text(std::max(60, (W - textWidth(status)) / 2), (top - 23) / 2, status, muted, W - 120);
+void toolbar() {
+    const bool replay = replaying();
+    const int64_t stamp = replay ? active().time : int64_t(time(nullptr)) * 1000;
+    const auto clock = london(stamp);
+    const std::string value = stamp > 0 ? hhmm(clock.second) : "--:--";
+    const float size = 1.55f;
+    const int width = cardWidth(value, size), left = (W - width) / 2;
+    clipTop = 0;
+    clipBottom = transport::toolbarHeight;
+    auto label = [&](int x, const std::string &s, float scale, bool bold) {
+        const int y = (transport::toolbarHeight - int(23 * scale)) / 2;
+        for (int dy : {-1, 1})
+            for (int dx : {-1, 1})
+                cardLabel(x + dx, y + dy, s, paper, scale, bold);
+        cardLabel(x, y, s, ink, scale, bold);
+    };
+    label(left, value, size, true);
+    label(left + width + 8, replay ? "Replay" : "Live", 1.f, false);
     transport::drawToolbar(pixels, portrait, dark, transport::appearanceMode());
+    nextDrawIn = replay ? redrawPeriod : std::min(redrawPeriod, uint32_t(60 - clock.second % 60) * 1000);
 }
 void loadFrame() { replayInput(recordings[replayFrame]); }
 } // namespace
@@ -813,10 +836,13 @@ void drawOptions(lv_obj_t *parent) {
     for(int n:stationPlaces){stations+="\n"+std::string(places[n].name); }
     auto it=std::find(stationPlaces.begin(),stationPlaces.end(),watchedPlace);
     if(it!=stationPlaces.end()) selected=1+(it-stationPlaces.begin());
+    for (auto &g : groups) stations += "\n" + std::string(g.name) + ", " + g.town;
+    if (watchedGroup >= 0) selected = stationPlaces.size() + 1 + watchedGroup;
     transport::watchPicker(parent,stations,selected,[](lv_event_t *e){
         unsigned i=lv_dropdown_get_selected((lv_obj_t*)lv_event_get_target(e));
-        selectStation(i?stationPlaces[i-1]:-1);
-    });
+        if (i > stationPlaces.size()) selectBus(int(i - stationPlaces.size() - 1));
+        else selectStation(i ? stationPlaces[i-1] : -1);
+    }, "Watch station or bus stop");
     auto row = panel::optionRow(parent, "Data source");
     panel::option(row, "Live", choose, Live, !manualReplay);
     panel::option(row, "Replay", choose, Replay, manualReplay);
@@ -836,6 +862,20 @@ void drawOptions(lv_obj_t *parent) {
         panel::option(row, routes[i].name, choose, Route + i, mask & (1u << i));
 }
 void init() {
+    transport::loadView("lakes_bus_lead", busLead);
+    if (busLead > 60) busLead = 0;
+    panel::setSoundOptions([](lv_obj_t *parent) {
+        auto row = panel::optionRow(parent, "Alert before a bus arrives at the watched stop");
+        auto list = lv_dropdown_create(row);
+        std::string options = "Off";
+        for (int i = 1; i <= 60; ++i) options += "\n" + std::to_string(i) + (i == 1 ? " minute" : " minutes");
+        lv_dropdown_set_options(list, options.c_str());
+        lv_dropdown_set_selected(list, busLead);
+        lv_obj_add_event_cb(list, [](lv_event_t *e) {
+            busLead = lv_dropdown_get_selected(lv_event_get_target_obj(e));
+            transport::saveView("lakes_bus_lead", busLead);
+        }, LV_EVENT_VALUE_CHANGED, nullptr);
+    });
     loadStation();
     cx=mapW*.5f; cy=mapH*.5f;
     zoom=transport::defaultZoom;
@@ -861,7 +901,7 @@ void receive(Snapshot data, uint32_t now) {
             if (v.lastCode==places[watchedPlace].code && newRailReport(latest, data, v, wall))
                 panel::trainHorn(v.direction > 0, v.lastStop == 1);
     }
-    locateBuses(data);
+    locateBuses(data, haveLive ? &latest : nullptr);
     haveLive = true;
     latest = std::move(data);
     detailDirty = true;
@@ -882,7 +922,13 @@ bool needsRender(uint32_t now) {
         replayAt = now;
         dirty = true;
     }
-    return dirty || now - lastDraw >= 15000;
+    return dirty || now - lastDraw >= nextDrawIn;
+}
+void pollBusWatch(uint32_t tick) {
+    static uint32_t last = 0;
+    if (watchedGroup < 0 || !followedId.empty() || replaying() || liveFailed || tick-last < 1000) return;
+    last = tick;
+    nextWatchedBus(int64_t(time(nullptr)) * 1000, true);
 }
 void requestRedraw() { dirty = true; }
 std::string status() {
@@ -917,7 +963,7 @@ void render(uint16_t *target, uint32_t now) {
             card();
         }
     }
-    toolbar(now);
+    toolbar();
     lastDraw = now;
     dirty = false;
 }
@@ -951,6 +997,7 @@ void gesture(int px, int py, int pdx, int pdy, uint32_t now) {
         Action a = it->action;
         switch (a) {
         case WatchStation: selectStation(i); break;
+        case WatchBus: closeDetail(); selectBus(i); break;
         case RailStation: {
             closeDetail();
             promptPlace = i;
