@@ -47,7 +47,7 @@ export function buildApp(id) {
   const parts = new Map([['manifest.json', Buffer.from(JSON.stringify(manifest))]]);
   const inputs = manifest.presentation === 'regional' ? join(root,'apps',id,'data') : join(root, manifest.adapter === 'hemel-corridor/1' ? 'public/data' : 'lakes/public/data');
   for (const name of manifest.data) {
-    if (!/^[a-zA-Z0-9-]+\.(json|txt|webp)$/.test(name)) throw Error('Invalid data asset');
+    if (!/^[a-zA-Z0-9-]+\.(json|txt|webp|wav)$/.test(name)) throw Error('Invalid data asset');
     parts.set('data/' + name.toLowerCase(), fs.readFileSync(join(inputs, name)));
   }
   parts.set('license.txt', fs.readFileSync(join(root, 'LICENSE')));

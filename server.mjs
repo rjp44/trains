@@ -38,6 +38,7 @@ const feed = createLiveFeed(layout, {
   onFrame: recording ? (frame) => recording.write(JSON.stringify(frame) + '\n') : undefined,
 });
 
+const hemelManifest = JSON.parse(await readFile(new URL('./apps/hemel/app.json', import.meta.url)));
 const files = {
   ...Object.fromEntries(['settings.mjs','settings.css','appearance.mjs','time-window.mjs','downloads.mjs','gestures.mjs','horn.mjs','watch.mjs'].map(name =>
     ['/panel/'+name, ['../web/panel/'+name, name.endsWith('.css') ? 'text/css' : 'text/javascript']])),
@@ -63,6 +64,9 @@ const files = {
   '/data/corridor.json': ['data/corridor.json', 'application/json'],
   '/data/watford-replay.json': ['data/watford-replay.json', 'application/json'],
   '/data/hemel-replay.json': ['data/hemel-replay.json', 'application/json'],
+  '/data/christmas-replay.json': ['data/christmas-replay.json', 'application/json'],
+  ...Object.fromEntries(hemelManifest.data.filter(name => name.endsWith('.wav')).map(name =>
+    ['/data/'+name, ['data/'+name, 'audio/wav']])),
   '/data/replay.json': ['data/replay.json', 'application/json'],
   '/data/EASM-LICENSE.txt': ['data/EASM-LICENSE.txt', 'text/plain'],
 };

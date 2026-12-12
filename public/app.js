@@ -951,7 +951,7 @@ function render(force = false) {
     if (monitor.hemel) for (const d of incoming) settings.sound.play(d.toUpperCase() === 'D', d === d.toLowerCase());
   }
   const label = mode === 'preview' ? (navigator.onLine ? 'Replay · awaiting live' : 'Offline replay')
-    : mode === 'replay' ? 'Recorded replay' : board.status;
+    : mode === 'replay' ? (recording.loop ? recording.source : 'Recorded replay') : board.status;
   $('status').textContent = label;
   $('indicator').className = mode !== 'live' ? 'replay' : label === 'Live' ? 'live' : '';
   const shownTime = mode !== 'live' ? cursor : board.observed;
@@ -1069,7 +1069,39 @@ function syncLiveFeed() {
   live = feed.snapshot();
   if (mode === 'live') render();
 }
-function seek(time) {
+const christmasSample = '/data/christmas-replay.json';
+const snowfall = $('christmas-snow');
+function showChristmasSnow(active) {
+  snowfall.hidden = !active;
+  if (!active) return;
+  snowfall.classList.remove('paused');
+  if (snowfall.childElementCount) return;
+  for (let i = 0; i < 30; ++i) {
+    const flake = document.createElement('span');
+    flake.textContent = '❄︎';
+    flake.style.left = (i * 37 % 101) + '%';
+    flake.style.fontSize = (8 + i * 3 % 9) + 'px';
+    flake.style.setProperty('--drift', (i * 17 % 61 - 30) + 'px');
+    const seconds = 12 + i * 5 % 11;
+    flake.style.animationDuration = seconds + 's';
+    flake.style.animationDelay = -(i * 43 % 101) / 101 * seconds + 's';
+    snowfall.append(flake);
+  }
+}
+// Recordings from Hemel 0.9.7 predate the tune catalogue.
+const legacyTunes = {
+  jingle: 'polar-express-jingle-bells.wav',
+  deck: 'santa-enterprises-deck-the-halls.wav',
+};
+function seek(time, sound = false) {
+  if (!sound) settings.sound.stopReplay();
+  if (sound && mode === 'replay' && recording.cues && time - cursor <= 3500 * rate) {
+    const tunes = recording.tunes || legacyTunes;
+    const cue = recording.cues.find(c => c.ms > cursor - replayStart && c.ms <= time - replayStart &&
+      c.station === monitor.watchedStation && Object.hasOwn(tunes, c.tune));
+    if (cue && /^[a-z0-9-]+\.wav$/.test(tunes[cue.tune]))
+      settings.sound.play(cue.down, cue.stops, '../data/'+tunes[cue.tune]);
+  }
   if (!replayBoard || time < cursor) {
     replayBoard = new Corridor(layout);
     index = 0;
@@ -1109,6 +1141,10 @@ async function switchMode(next, fitRecording = false) {
     }
   }
   if (requestId !== modeRequest) return;
+  settings.sound.stopReplay();
+  const christmas = next === 'replay' && $('sample').value === christmasSample;
+  showChristmasSnow(christmas);
+  if (next !== 'preview') saveSetting('hemel.christmas', christmas);
   monitor.reset();
   mode = next;
   inspectedSignal = false;
@@ -1133,6 +1169,8 @@ $('sample').onchange = () => switchMode('replay', true);
 $('run').onclick = () => {
   if (cursor >= recording.frames.at(-1).time) seek(replayStart);
   playing = !playing;
+  snowfall.classList.toggle('paused', !playing);
+  if (!playing) settings.sound.stopReplay();
   $('run').textContent = playing ? 'Pause' : 'Play';
 };
 $('scrub').oninput = (e) => seek(replayStart + Number(e.target.value));
@@ -1144,11 +1182,11 @@ setInterval(() => {
   const now = performance.now(),
     dt = now - previous;
   previous = now;
-  if (mode === 'live' || !playing) return;
+  if (mode === 'live' || !playing || !recording) return;
   const end = recording.frames.at(-1).time;
-  seek(Math.min(end, cursor + dt * rate));
+  seek(Math.min(end, cursor + dt * rate), true);
   if (cursor >= end) {
-    if (mode === 'preview') seek(replayStart);
+    if (mode === 'preview' || recording.loop) seek(replayStart);
     else {playing = false; $('run').textContent = 'Play again';}
   }
 }, 250);
@@ -1326,8 +1364,15 @@ window.addEventListener('offline', syncLiveFeed);
 window.addEventListener('online', syncLiveFeed);
 window.addEventListener('pagehide', feed.stop);
 window.addEventListener('pageshow', syncLiveFeed);
-syncLiveFeed();
-switchMode('preview');
+const hasChristmas = !globalThis.transportApp || transportApp.manifest.data?.includes('christmas-replay.json');
+if (!hasChristmas) $('sample').querySelector('[value="' + christmasSample + '"]').remove();
+if (hasChristmas && readSetting('hemel.christmas', false)) {
+  $('sample').value = christmasSample;
+  await switchMode('replay');
+} else {
+  syncLiveFeed();
+  await switchMode('preview');
+}
 setInterval(() => {
   if (mode !== 'replay' && !document.hidden) {
     live = feed.snapshot();

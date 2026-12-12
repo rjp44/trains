@@ -71,6 +71,43 @@ int stationCentre(const ViewTables &v,const StationOffset &s) {
     for(const auto &label:v.labels) if(label.preset && !strcmp(label.text,s.name)) return label.x;
     return s.x;
 }
+struct ReplayCue { uint32_t ms; const char *station; uint8_t tune, down, stops; };
+Recording christmasRecording{};
+std::vector<Change> christmasChanges;
+std::vector<Frame> christmasFrames;
+std::vector<ReplayCue> christmasCues;
+std::vector<const char *> christmasTunes{"polar-express-jingle-bells.wav", "santa-enterprises-deck-the-halls.wav"};
+
+bool loadRecording(const std::string &name, std::vector<Change> &changes, std::vector<Frame> &frames, Recording &r) {
+    using namespace transport;
+    if (!value(field(tables, (name + "Duration").c_str()), r.duration) || !r.duration ||
+        !load((name + "Changes").c_str(), changes, [](auto p, Change &a) {
+            return row(p, a.id, a.aspect, a.kind, a.head, a.detail) && a.id < markerCount && a.detail < details.size();
+        }) ||
+        !load((name + "Frames").c_str(), frames, [&](auto p, Frame &a) {
+            return cJSON_GetArraySize(p) == 3 && value(cJSON_GetArrayItem(p, 0), a.ms) && a.ms <= r.duration &&
+                   value(cJSON_GetArrayItem(p, 1), a.end) && a.end <= changes.size() &&
+                   row(cJSON_GetArrayItem(p, 2), a.cards[0], a.cards[1], a.cards[2], a.cards[3]) &&
+                   std::all_of(std::begin(a.cards), std::end(a.cards), [](unsigned n) { return n < cards.size(); });
+        })) return false;
+    for (size_t i = 1; i < frames.size(); ++i)
+        if (frames[i].ms < frames[i-1].ms || frames[i].end < frames[i-1].end) return false;
+    r.changes = span(changes);
+    r.frames = span(frames);
+    return true;
+}
+
+void playReplayCue(const ReplayCue &cue) {
+    if (panel::sound() == panel::Sound::Off || !panel::volume() || panel::quietNow() ||
+        (panel::sound() == panel::Sound::Stops && !cue.stops)) return;
+    auto clip = transport::unpack((std::string("data/") + christmasTunes[cue.tune]).c_str());
+    if (!horn::validStereoWave(clip.data, clip.size)) {
+        free(clip.data);
+        return;
+    }
+    panel::replayHorn(cue.down, cue.stops, clip.data, (clip.size - horn::headerBytes) / horn::bytesPerFrame);
+}
+
 bool loadHemel() {
     using namespace transport;
     if (!value(field(tables, "layoutFingerprint"), layoutFingerprint) ||
@@ -136,21 +173,7 @@ bool loadHemel() {
                   [](auto p, Marker &a) {
                       return row(p, a.id, a.x, a.y, a.signalY, a.radius) && a.id < markerCount;
                   }) ||
-            !load(key("Changes").c_str(), v.changes,
-                  [](auto p, Change &a) {
-                      return row(p, a.id, a.aspect, a.kind, a.head, a.detail) && a.id < markerCount &&
-                             a.detail < details.size();
-                  }) ||
-            !load(key("Frames").c_str(), v.frames,
-                  [&](auto p, Frame &a) {
-                      auto c = cJSON_GetArrayItem(p, 2);
-                      return cJSON_GetArraySize(p) == 3 && value(cJSON_GetArrayItem(p, 0), a.ms) &&
-                             value(cJSON_GetArrayItem(p, 1), a.end) && a.end <= v.changes.size() &&
-                             row(c, a.cards[0], a.cards[1], a.cards[2], a.cards[3]) &&
-                             std::all_of(std::begin(a.cards), std::end(a.cards),
-                                         [](unsigned n) { return n < cards.size(); });
-                  }) ||
-            !value(field(tables, key("Duration").c_str()), r.duration) || !r.duration)
+            !loadRecording(names[i], v.changes, v.frames, r))
             return false;
         if (auto width = field(tables,key("Width").c_str())) {
             if (!value(width,v.width) || v.width<panelWidth || v.width>32767 ||
@@ -193,9 +216,6 @@ bool loadHemel() {
         if (!rect(0, s.fast) || !rect(1, s.slow) || !value(cJSON_GetArrayItem(space, 2), s.badgeWidth) ||
             !value(cJSON_GetArrayItem(space, 3), s.badgeHeight))
             return false;
-        for (size_t j = 1; j < v.frames.size(); j++)
-            if (v.frames[j].end < v.frames[j - 1].end || v.frames[j].ms < v.frames[j - 1].ms)
-                return false;
         // Reserve a toolbar in every installed layout. Drawing and hit testing share these coordinates.
         auto diagramY = [](int y) { return toolbarHeight + y * (panelHeight - toolbarHeight) / panelHeight; };
         for (auto &line : v.lines) { line.y1 = diagramY(line.y1); line.y2 = diagramY(line.y2); }
@@ -207,8 +227,19 @@ bool loadHemel() {
         s.lines = span(v.lines);
         s.markers = span(v.markers);
         s.labels = span(v.labels);
-        r.changes = span(v.changes);
-        r.frames = span(v.frames);
+    }
+    if (field(tables, "christmasDuration")) {
+        if (field(tables, "christmasTunes") && !load("christmasTunes", christmasTunes, [](auto p, const char *&name) {
+                if (!value(p, name)) return false;
+                const size_t stem = strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789-");
+                return stem > 0 && stem <= 38 && !strcmp(name + stem, ".wav");
+            }, 16)) return false;
+        if (!loadRecording("christmas", christmasChanges, christmasFrames, christmasRecording) ||
+            !load("christmasCues", christmasCues, [](auto p, ReplayCue &c) {
+                return row(p, c.ms, c.station, c.tune, c.down, c.stops) && c.tune < christmasTunes.size() && c.down <= 1 &&
+                       c.stops <= 1 && c.ms <= christmasRecording.duration && watchNumber(c.station) >= 0;
+            }) || !std::is_sorted(christmasCues.begin(), christmasCues.end(),
+                                  [](const auto &a, const auto &b) { return a.ms < b.ms; })) return false;
     }
     return true;
 }

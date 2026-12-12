@@ -1,0 +1,117 @@
+// Build a synthetic recording in the ordinary Hemel train-describer format.
+// Timing-point names are drawn from Network Rail CORPUS and the historical stations.
+import {readFileSync, writeFileSync} from 'node:fs';
+import {berthDiagram, corridorTracks} from '../rail.mjs';
+import {watchStations} from '../public/rail-watch.mjs';
+
+const data = new URL('../public/data/', import.meta.url);
+const layout = JSON.parse(readFileSync(new URL('corridor.json', data)));
+const positions = berthDiagram(layout).positions;
+const startTime = Date.UTC(2026, 11, 25, 8, 25);
+const stepMs = 3000, stepsPerTrip = 44;
+const dc = layout.branches.find(b => b.id === 'dc');
+const tunes = {
+  jingle:'polar-express-jingle-bells.wav', deck:'santa-enterprises-deck-the-halls.wav',
+  polar:'polar-express-theme.wav', wish:'we-wish-you-a-merry-christmas.wav',
+  joy:'joy-to-the-world.wav', birthday:'happy-birthday.wav'
+};
+const routes = [
+  {operator:'px', track:'DF', beforeHemel:2, trips:[
+    ['1P25','polar','North Pole IEP Depot','Birmingham Snow Hill'],
+    ['1H25','wish','Winterbourne','Hollybush'],
+    ['1Y25','joy','Star Crossing Halt','Yelverton']]},
+  {operator:'se', track:'US', beforeHemel:8, trips:[
+    ['6S25','deck','Tinsley Yard','North Pole IEP Depot','Beech blocks and brass axles'],
+    ['6B25','jingle','Bellingham Siding','Bellshill','Velvet ribbon and wrapping paper'],
+    ['6T25','deck','Bellgrove','Tinsley Yard','Tinplate for clockwork locomotives']]},
+  {operator:'LT', track:'up', offset:15, trips:[
+    ['A125',null,'Watford Junction','Angel'],['A225',null,'Star Lane','Angel'],['A325',null,'Angel Road','Angel']]},
+  {operator:'LO', track:'down', offset:22, trips:[
+    ['2T25',null,"Shepherd's Bush",'Turkey Street'],['2S25',null,'Angel Road',"Shepherd's Bush"],['2W25',null,'Bellingham','Shepherds Well']]}
+];
+const allBerths = corridorTracks(layout).flatMap(track => track.berths);
+const stationFor = new Map(watchStations(layout).flatMap(station => station.berths.map(([id]) => [id,station.id])));
+const running = routes.map(route => {
+  const track = [...layout.tracks, ...dc.tracks].find(t => t.id === route.track);
+  const berths = [...track.berths];
+  if (route.operator === 'LT' || route.operator === 'LO') {
+    const platform = route.track === 'up' ? '3' : '2';
+    berths.push(...dc.tracks.find(t => t.id === 'terminal').berths.filter(b => b.platform === platform));
+  }
+  const down = route.track === 'down' || track.direction === 1;
+  berths.sort((a,b) => (positions.get(a.id) - positions.get(b.id)) * (down ? 1 : -1));
+  const hemelIndex = berths.findIndex(b => b.mile === 0);
+  const hemelStep = Math.ceil(hemelIndex * stepsPerTrip / berths.length);
+  const offset = route.offset ?? hemelStep - route.beforeHemel;
+  return {...route, berths, down, offset, hemelStep};
+});
+const hhmm = time => new Date(time).toISOString().slice(11,16).replace(':','');
+const frames = [], hemelCalls = {}, cues = [];
+let previousValues = {}, previousServices = '';
+const lastStation = new Map();
+// Down Slow approach from Kings Langley to Hemel platform 3. Dwell there until the loop ends.
+const approach = layout.tracks.find(t => t.id === 'DS').berths
+  .filter(b => b.mile >= -3.5625 && b.mile <= 0).sort((a,b) => a.mile - b.mile);
+const birthdayStart = 118;
+const birthdayArrival = birthdayStart + approach.length - 1;
+const arrival = hhmm(startTime + birthdayArrival * stepMs);
+const birthday = {id:'XM1B25BD25', uid:'X00040', head:'1B25', operator:'bd',
+  origin:'Pickering', destination:'Hemel Hempstead', departure:'0745', arrival, delay:0};
+hemelCalls[birthday.id] = {uid:birthday.uid, booked:arrival.slice(0,2)+':'+arrival.slice(2), delay:0};
+
+function placeTrain(values, services, berths, index, service) {
+  const berth = berths[index];
+  services[berth.id.slice(0,2)+'/'+service.head] = service;
+  values[berth.id] = service.head;
+  for (const b of [berth,berths[index-1]]) if (b?.bit) values[b.bit] = 'on';
+}
+for (let step = 0; step < 3 * stepsPerTrip; ++step) {
+  const time = startTime + step * stepMs, values = {}, services = {};
+  for (const b of allBerths) if (b.bit) values[b.bit] = 'off';
+  for (const [i, route] of running.entries()) {
+    const phase = step + route.offset, tripNumber = Math.floor(phase / stepsPerTrip);
+    if (tripNumber >= route.trips.length) continue;
+    const index = Math.floor(phase % stepsPerTrip * route.berths.length / stepsPerTrip);
+    const berth = route.berths[index];
+    const [head, tune, origin, destination, load] = route.trips[tripNumber];
+    const id = 'XM' + head + String(i) + String(tripNumber) + '25';
+    const uid = 'X' + String(i*10 + tripNumber).padStart(5,'0');
+    const began = startTime + (tripNumber*stepsPerTrip-route.offset)*stepMs;
+    const service = {id, uid, head, operator:route.operator, origin, destination,
+      departure:hhmm(began-30*60000), arrival:hhmm(began+60*60000), delay:0};
+    const stops = route.operator === 'px';
+    if (load) Object.assign(service,{load, freightCategory:'Christmas freight'});
+    placeTrain(values, services, route.berths, index, service);
+    if (route.beforeHemel !== undefined) {
+      const booked = hhmm(began+route.hemelStep*stepMs);
+      hemelCalls[id] = stops ? {uid,booked:booked.slice(0,2)+':'+booked.slice(2),delay:0} : {uid,passing:true};
+      const station = stationFor.get(berth.id);
+      if (step && station && lastStation.get(i) !== station) {
+        cues.push({ms:time-startTime,station,tune,down:route.down,stops});
+      }
+      lastStation.set(i,station);
+    }
+  }
+  if (step >= birthdayStart) {
+    placeTrain(values, services, approach, Math.min(step-birthdayStart, approach.length-1), birthday);
+    if (step === birthdayArrival)
+      cues.push({ms:time-startTime, station:'HML', tune:'birthday', down:true, stops:true});
+  }
+  for (const key of Object.keys(previousValues)) if (!(key in values)) values[key] = '';
+  const serviceSnapshot = JSON.stringify(services);
+  for (const area of layout.areas) {
+    const delta = Object.fromEntries(Object.entries(values).filter(([key,v]) =>
+      key.startsWith(area) && (!step || v !== previousValues[key])));
+    if (!step || Object.keys(delta).length) {
+      const frame = {time, received:time, area, values:delta};
+      if (!step) frame.full = true;
+      if (serviceSnapshot !== previousServices) {frame.services = services;previousServices = serviceSnapshot;}
+      frames.push(frame);
+    }
+  }
+  previousValues = values;
+}
+frames.push({time:startTime+3*stepsPerTrip*stepMs, area:'R1', values:{}});
+writeFileSync(new URL('christmas-replay.json',data), JSON.stringify({
+  source:'Christmas Day demo', loop:true, startTime, hemelCalls, tunes, cues, frames
+})+'\n');

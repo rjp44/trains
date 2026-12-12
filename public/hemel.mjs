@@ -154,9 +154,12 @@ export function callText(call, reportedDelay) {
 export function stationName(s) {
   return s?.toLowerCase()
     .replace(/\b[a-z]/g, (c) => c.toUpperCase())
-    .replace(/\bDc\b/g, 'DC') || 'Unknown';
+    .replace(/\bDc\b/g, 'DC').replace(/\bIep\b/g, 'IEP').replace(/(['’])S\b/g, "$1s") || 'Unknown';
 }
 export const operators = {
+  px: 'Polar Express',
+  bd: 'Birthday Express',
+  se: 'Santa Enterprises',
   LF: 'Lumo',
   LD: 'Lumo',
   VT: 'Avanti West Coast',
@@ -176,6 +179,7 @@ export const operators = {
 };
 
 export function operatorDescription(service) {
+  if (service?.operator === 'se' && service.load) return operators.se + ' · ' + service.load;
   if (service?.operator === 'ZZ' && service.freightCategory) return service.freightCategory;
   return operators[service?.operator] || service?.operator;
 }

@@ -293,6 +293,29 @@ h1 {
   background-size: 14px 14px;
   overflow: hidden;
 }
+#christmas-snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+  user-select: none;
+  color: var(--board-muted);
+}
+#christmas-snow span {
+  position: absolute;
+  top: -1.25em;
+  line-height: 1;
+  opacity: .65;
+  animation: christmas-snowfall linear infinite;
+}
+#christmas-snow.paused span { animation-play-state: paused; }
+@keyframes christmas-snowfall {
+  to { transform: translate(var(--drift), calc(100cqh + 1.5em)) rotate(90deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #christmas-snow { display: none; }
+}
 .hemel-card:not([hidden]) {
   position: absolute;
   pointer-events: none;

@@ -9,6 +9,8 @@
 
 #ifdef TRANSPORT_CORE
 #include "rows.h"
+#include "preferences.h"
+#include "horn_pcm.h"
 #include "rail-spacing.h"
 #include "watch-picker.h"
 #include "core.h"
@@ -220,6 +222,16 @@ void signal(lv_layer_t *layer, const Marker &m, uint8_t aspect) {
         LV_RADIUS_CIRCLE);
 }
 #ifdef TRANSPORT_CORE
+// Rasterise the same four-point north star as the SVG, at the existing chip size.
+void drawPolarStar(lv_layer_t *layer, int cx, int cy, int chip, int height, uint32_t rgb) {
+    const float scale = std::min(chip / 18.0f, height / 21.0f);
+    for (int dy = -int(9 * scale); dy <= int(7 * scale); ++dy) {
+        const float y = std::abs(dy) / scale, tip = dy < 0 ? 9.0f : 7.0f;
+        const float w = y <= 2 ? 8 - 3 * y : 2 * (tip - y) / (tip - 2);
+        const int half = int(std::lround(w * scale));
+        box(layer, cx - half, cy + dy, 2 * half + 1, 1, Board, -1, 0, rgb);
+    }
+}
 void drawRoundel(lv_layer_t *layer, int cx, int cy, int chip, int height, bool overground) {
     const float scale = std::min(chip / 18.0f, height / 21.0f);
     auto centredBox = [&](float w, float h, int rgb, int radius) {
@@ -266,8 +278,11 @@ void badge(lv_layer_t *layer, const Marker &m, int width) {
                     [&](const OperatorTag &t) { return !strcmp(t.code, op); });
                 const bool known = tag != operatorTags.end();
                 box(layer, x + 1, m.y - h / 2 + 1, chip, h - 2, Board, -1, 2, known ? tag->background : 0x374247);
-                text(layer, x + 1, m.y, chip, known ? tag->name : op, std::min(12, h - 4), Text,
-                     true, known ? tag->foreground : 0xf4f5f6);
+                if (known && !strcmp(op, "px"))
+                    drawPolarStar(layer, x + 1 + chip / 2, m.y, chip, h, tag->foreground);
+                else
+                    text(layer, x + 1, m.y, chip, known ? tag->name : op, std::min(12, h - 4), Text,
+                         true, known ? tag->foreground : 0xf4f5f6);
             }
             x += chip + 1;
             width -= chip + 1;
@@ -693,6 +708,30 @@ void prepareBackground(lv_event_t *) {
     backgroundWatch = watch;
 }
 #endif
+#if defined(TRANSPORT_CORE) || defined(HEMEL_CHRISTMAS_RECORDING)
+constexpr uint32_t snowFrameMs = 100;
+void drawSnow(lv_layer_t *layer, uint32_t tick) {
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.color = colour(Muted);
+    line.opa = LV_OPA_60;
+    line.width = 1;
+    for (int i = 0; i < 30; ++i) {
+        const int drift = std::abs(int((tick + 19 * i) % 96) - 48) / 2;
+        const int x = (i * 379 + drift) % panelWidth;
+        const int y = int((i * 181 + tick * (2 + i % 3)) % (panelHeight + 12)) - 6;
+        const int radius = 2 + i % 3;
+        auto stroke = [&](int dx, int dy) {
+            line.p1.x = x - dx; line.p1.y = y - dy;
+            line.p2.x = x + dx; line.p2.y = y + dy;
+            lv_draw_line(layer, &line);
+        };
+        stroke(0, radius);
+        stroke(radius, radius / 2);
+        stroke(radius, -radius / 2);
+    }
+}
+#endif
 void draw(lv_event_t *event) {
     auto *layer = lv_event_get_layer(event);
 #ifdef TRANSPORT_CORE
@@ -705,6 +744,9 @@ void draw(lv_event_t *event) {
     } else
 #endif
         drawInfrastructure(layer);
+#if defined(TRANSPORT_CORE) || defined(HEMEL_CHRISTMAS_RECORDING)
+    if (!liveMode && !offline && recording == &christmasRecording) drawSnow(layer, cursor / snowFrameMs);
+#endif
     for (const auto &m : scene->markers) {
         if (m.radius)
             signal(layer, m, offline ? 0 : current[m.id].aspect);
@@ -733,6 +775,7 @@ void reset() {
 }
 } // namespace
 #ifdef TRANSPORT_CORE
+bool hasChristmasReplay() { return christmasRecording.duration != 0; }
 bool mountPackage(){
     if(!loadHemel() || !loadRegister()) return false;
     current.resize(markerCount);liveText.resize(markerCount);return true;
@@ -949,7 +992,11 @@ void light(bool enabled) {
 void replay(Sample value) {
     liveMode = offline = false;
     input::forgetSequence();
-    recording = value == Sample::Hemel     ? &hemelRecording
+    recording =
+#if defined(TRANSPORT_CORE) || defined(HEMEL_CHRISTMAS_RECORDING)
+                value == Sample::Christmas && christmasRecording.duration ? &christmasRecording :
+#endif
+                value == Sample::Hemel     ? &hemelRecording
                 : value == Sample::Watford ? &watfordRecording
                                            : &sectorRecording;
     reset();
@@ -957,6 +1004,17 @@ void replay(Sample value) {
 uint32_t duration() { return recording->duration; }
 void seek(uint32_t position, uint32_t wall) {
     position = std::min(position, duration());
+#ifdef TRANSPORT_CORE
+    if (recording == &christmasRecording && position > cursor && position - cursor < 3500) {
+        auto next = std::upper_bound(christmasCues.begin(), christmasCues.end(), cursor,
+            [](uint32_t ms, const ReplayCue &cue) { return ms < cue.ms; });
+        for (; next != christmasCues.end() && next->ms <= position; ++next)
+            if (!strcmp(next->station, watchedStation())) playReplayCue(*next);
+    }
+#endif
+#if defined(TRANSPORT_CORE) || defined(HEMEL_CHRISTMAS_RECORDING)
+    if (recording == &christmasRecording && position / snowFrameMs != cursor / snowFrameMs) invalidate();
+#endif
     if (position < cursor)
         reset();
     cursor = position;

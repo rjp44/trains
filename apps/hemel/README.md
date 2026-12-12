@@ -45,3 +45,15 @@ The 15-mile budget spends 7 miles 5 chains reaching Watford from Hemel, leaving 
 Abbey calling-point reports come from railinfo's public service lookup. The live client checks every 30 seconds for active Watford Junction–St Albans Abbey services in the running feed and checks the origin, destination and booked departure before accepting a report. The app waits for an explicit arrival or departure and displays the reported time when supplied. [Public API](https://railinfo.uk/developers)
 
 Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+
+## Christmas Day demo
+
+In the browser, open **Settings → App → Recorded replay** and choose **Christmas Day demo**. On the CrowPanel, choose **Christmas Day demo** under **App → Data source**. The six-minute, 36-second recording loops offline. Hemel remembers this choice after a restart. Selecting another source clears it.
+
+Snow falls across the diagram during the Christmas Day demo. The browser follows the system’s reduced-motion setting.
+
+The thirteen fictional workings use real railway locations. Angel uses the London Underground roundel on the Watford DC line. In **Operator + destination**, the Polar Express north star appears beside BSW (Birmingham Snow Hill), HOL (Hollybush) or YEL (Yelverton). HOL and YEL are demo abbreviations for the former stations. Open a service to see its full endpoints and, for freight, its load.
+
+At Hemel the three Polar Express trains sound the opening of *The Polar Express*, *We Wish You a Merry Christmas* and *Joy to the World*. Santa Enterprises freight trains sound *Deck the Halls* or *Jingle Bells*. At **6:12**, 1B25, the Birthday Express from Pickering, terminates at Hemel Hempstead and plays *Happy Birthday to You*. It stays in the platform for the last 24 seconds. The watched station, volume, stopping-trains and quiet-hours settings apply to the replay horns.
+
+Regenerate the recording with `node tools/christmas-replay.mjs` and the stereo clips with `python3 tools/render-christmas-horns.py`. The recordings use the same corridor berths and the same PCM horn source as the regular panel. Modern location names were checked against [Network Rail CORPUS](https://github.com/rosedillon/rail-codes).

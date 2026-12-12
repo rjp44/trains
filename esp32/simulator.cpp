@@ -45,7 +45,7 @@ Options parse(int argc, char **argv) {
             continue;
         }
         if (key == "--help") {
-            std::puts("hemel-sim [--sample sector|hemel|watford] [--view sector|hemel|watford] [--at "
+            std::puts("hemel-sim [--sample sector|hemel|watford|christmas] [--view sector|hemel|watford] [--at "
                       "seconds] [--light] [--live] [--tap x,y] [--output file.bmp]\n"
                       "Space pauses. Left/right seek 10 seconds. With --live, read bridge frames on stdin. "
                       "1/2/3 select a view. Tab changes recording. "
@@ -58,7 +58,7 @@ Options parse(int argc, char **argv) {
         if (key == "--view")
             o.view = static_cast<View>(preset(arg));
         else if (key == "--sample")
-            o.sample = static_cast<Sample>(preset(arg));
+            o.sample = arg == "christmas" ? Sample::Christmas : static_cast<Sample>(preset(arg));
         else if (key == "--output")
             o.output = arg;
         else if (key == "--tap") {
@@ -228,7 +228,7 @@ int run(Options o) {
                 case SDLK_TAB:
                     if (o.live)
                         break;
-                    o.sample = static_cast<Sample>((int(o.sample) + 1) % 3);
+                    o.sample = static_cast<Sample>((int(o.sample) + 1) % 4);
                     hemel::replay(o.sample);
                     at = 0;
                     break;
@@ -247,7 +247,7 @@ int run(Options o) {
             else
                 hemel::seek(at, now);
             lv_timer_handler();
-            const char *names[] = {"15-mile sector", "Hemel pilot", "Watford junction"};
+            const char *names[] = {"15-mile sector", "Hemel pilot", "Watford junction", "Christmas Day demo"};
             char title[160];
             std::snprintf(
                 title, sizeof(title), "Hemel ESP32 simulator  |  %s recording  |  %u:%02u  |  %s %dx",

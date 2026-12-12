@@ -38,7 +38,10 @@ export function bakerlooWorking(berth, head, service) {
   return bakerlooRoutes[head[0]];
 }
 
-const tubeCodes = { 'QUEENS PARK': 'QPW', WATERLOO: 'WAT', RICHMOND: 'RMD',
+// These former stations have no current CRS entry. Use mnemonic labels only
+// for the Polar Express demo and leave the service's destination intact.
+const historicalPolarStops = {HOLLYBUSH:'HOL', YELVERTON:'YEL'};
+const tubeCodes = { ANGEL: 'ZAN', 'QUEENS PARK': 'QPW', WATERLOO: 'WAT', RICHMOND: 'RMD',
   'LONDON ROAD DEPOT': 'LRD', 'STONEBRIDGE PARK DEPOT': 'DEP', 'EDGWARE ROAD': 'EDR' };
 function tubeStationCode(destination) {
   const name = destination.toUpperCase().trim().replace(/\s+(?:UNDERGROUND(?: STATION)?|LT|LUL|D\.?C\.?)$/, '')
@@ -51,16 +54,21 @@ function tubeStationCode(destination) {
 export function trainLabel(service, tube) {
   if (tube) return tube[0] + 'LT';
   if (!service?.id || service.ambiguous) return '';
-  if (/\bfreight$/i.test(service.freightCategory || '')) return 'FRT';
+  if (/\bfreight$/i.test(service.freightCategory || '')) return service.operator === 'se' ? 'FRTse' : 'FRT';
   const op = service.operator;
   const destination = typeof service.destination === 'string' ? service.destination : '';
-  const crs = op === 'LT' ? tubeStationCode(destination) : stationCode(destination);
+  const destinationCode = op === 'LT' ? tubeStationCode(destination) : stationCode(destination);
+  const crs = destinationCode || (op === 'px' && historicalPolarStops[destination.trim().toUpperCase()]);
   if (!crs) return op === 'LO' || op === 'LT' ? op : '';
-  return crs + (op !== 'ZZ' && /^[A-Z]{2}$/.test(op) ? op : '');
+  return crs + (op === 'px' || op === 'bd' || (op !== 'ZZ' && /^[A-Z]{2}$/.test(op)) ? op : '');
 }
 
 // Branded short name, tag background and foreground in both map themes.
 export const operatorTags = {
+  // Lowercase keys are reserved for the synthetic recording. SE is a real TOC.
+  bd: ['BD', 0x58355c, 0xffe4b6],
+  px: ['PX', 0x11294a, 0xf6c25e],
+  se: ['SE', 0x76252c, 0xffebc1],
   VT: ['AV', 0x183e42, 0xa6ded1],
   NT: ['NT', 0x29395a, 0xd1defd],
   TP: ['TPE', 0x382c5c, 0xe2d5ff],

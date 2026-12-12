@@ -1,5 +1,6 @@
 #include "core.h"
 #include "version.h"
+#include "view-settings.h"
 #include "appearance.h"
 #include "toolbar.h"
 #include "gestures.h"
@@ -55,16 +56,24 @@ void hemelOptions(lv_obj_t *parent) {
             panel::refreshAppPage();
         }, i, hemel::friendlyLabels() == (i == 1));
     row = panel::optionRow(parent, "Data source");
-    constexpr const char *sources[] = {"Live", "Sector replay", "Hemel replay", "Watford replay"};
-    for (int i = 0; i < (hemel::regionalLayout() ? 2 : 4); ++i) {
+    constexpr const char *sources[] = {"Live", "Sector replay", "Hemel replay", "Watford replay", "Christmas Day demo"};
+    for (int i = 0; i < (hemel::regionalLayout() ? 2 : hemel::hasChristmasReplay() ? 5 : 4); ++i) {
         panel::option(row, hemel::regionalLayout() && i == 1 ? "Recorded movements" : sources[i], [](lv_event_t *e) {
             int selected = int(reinterpret_cast<uintptr_t>(lv_event_get_user_data(e))) - 1;
             if (selected == replaySelection) return;
+            const bool leavingChristmas = replaySelection == static_cast<int>(hemel::Sample::Christmas);
+            panel::stopReplayHorn();
             replaySelection = selected;
+            const bool christmas = selected == static_cast<int>(hemel::Sample::Christmas);
+            if (hemel::hasChristmasReplay()) transport::saveView("hemel_xmas", uint8_t(christmas));
             setManualReplay(selected >= 0);
             if (selected >= 0) {
                 hemel::replay(static_cast<hemel::Sample>(selected));
-                if (!hemel::regionalLayout()) hemel::view(static_cast<hemel::View>(selected));
+                if (!hemel::regionalLayout()) hemel::view(christmas ? hemel::View::Sector : static_cast<hemel::View>(selected));
+                replayStart = now();
+            } else if (leavingChristmas) {
+                // While a fresh live snapshot is pending, return to the normal startup recording.
+                hemel::replay(static_cast<hemel::Sample>(transport::defaultRecording));
                 replayStart = now();
             }
             panel::refreshAppPage();
@@ -285,9 +294,15 @@ extern "C" void app_main() {
                 transport::failedBoot();
                 esp_restart();
             }
-            hemel::replay(static_cast<hemel::Sample>(transport::defaultRecording));
+            uint8_t christmas = 0;
+            if (hemel::hasChristmasReplay() && transport::loadView("hemel_xmas", christmas) && christmas == 1) {
+                replaySelection = static_cast<int>(hemel::Sample::Christmas);
+                setManualReplay(true);
+                initialConnectionPending = false;
+            }
+            hemel::replay(replaySelection < 0 ? static_cast<hemel::Sample>(transport::defaultRecording) : hemel::Sample::Christmas);
             hemel::restoreView(static_cast<hemel::View>(transport::defaultView));
-            hemel::seek(5000, now());
+            hemel::seek(replaySelection < 0 ? 5000 : 0, now());
             hemel::setArrivalHandler([](hemel::Direction d, bool stops) {
                 if(*hemel::watchedStation()) panel::trainHorn(d == hemel::Direction::Down, stops);
             });
@@ -322,7 +337,7 @@ extern "C" void app_main() {
         else if (isHemel)
             hemel_feed_start();
     });
-    replayStart = now() - 5000;
+    replayStart = now() - (replaySelection < 0 ? 5000 : 0);
     for (;;) {
         char data[160];
         int n = uart_read_bytes(UART_NUM_0, data, sizeof data, pdMS_TO_TICKS(18));

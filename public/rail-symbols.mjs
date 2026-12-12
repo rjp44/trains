@@ -58,20 +58,27 @@ export function showHeadcode(symbol, headcode, kind, friendly = '') {
     return;
   }
   const roundel = operator === 'LO' || operator === 'LT';
-  if (symbol.tag && symbol.roundel !== roundel) {
+  const tagKind = roundel ? 'roundel' : operator === 'px' ? 'star' : 'text';
+  if (symbol.tag && symbol.tagKind !== tagKind) {
     symbol.tag.remove();
     symbol.tag = null;
   }
   if (!symbol.tag) {
     const left = x - width / 2 + 1;
-    symbol.roundel = roundel;
+    symbol.tagKind = tagKind;
     symbol.tag = shape(group, 'g', {class: 'operator-tag', 'pointer-events': 'none', 'aria-hidden': 'true'});
     if (roundel) {
       symbol.roundelRing = drawRoundel(shape, symbol.tag, left + tagWidth / 2, y, tagWidth);
     } else {
       symbol.block = shape(symbol.tag, 'rect', {x:left, y:y - 9.5, width:tagWidth, height:19, rx:2});
-      symbol.caption = shape(symbol.tag, 'text', {x:left + tagWidth / 2, y,
-        'text-anchor':'middle', 'dominant-baseline':'central', 'font-weight':700});
+      if (tagKind === 'star') {
+        shape(symbol.tag, 'polygon', {class:'polar-star', points:'0,-9 2,-2 8,0 2,2 0,7 -2,2 -8,0 -2,-2',
+          transform:`translate(${left + tagWidth / 2} ${y}) scale(${Math.min(1, tagWidth / 18)})`,
+          fill:cssColour(operatorTags.px[2])});
+      } else {
+        symbol.caption = shape(symbol.tag, 'text', {x:left + tagWidth / 2, y,
+          'text-anchor':'middle', 'dominant-baseline':'central', 'font-weight':700});
+      }
     }
   }
   symbol.tag.style.display = '';
@@ -81,6 +88,7 @@ export function showHeadcode(symbol, headcode, kind, friendly = '') {
   }
   const [name, background, foreground] = operatorTags[operator] || [operator, 0x374247, 0xf4f5f6];
   symbol.block.setAttribute('fill', cssColour(background));
+  if (tagKind === 'star') return;
   symbol.caption.setAttribute('fill', cssColour(foreground));
   symbol.caption.setAttribute('font-size', Math.min(10, (tagWidth - 1) / (name.length * 0.68)));
   symbol.caption.textContent = name;

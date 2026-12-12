@@ -414,10 +414,24 @@ for (const [name, file] of [
   ['sector', 'replay'],
   ['hemel', 'hemel-replay'],
   ['watford', 'watford-replay'],
+  ...(!regional ? [['christmas', 'christmas-replay']] : []),
 ]) {
   const recording = data(regional ? 'replay' : file),
     board = new Corridor(layout);
   const start = recording.startTime ?? recording.frames[0].time;
+  if (name === 'christmas') {
+    const tunes = recording.tunes ?? {jingle:'polar-express-jingle-bells.wav', deck:'santa-enterprises-deck-the-halls.wav'};
+    const names = Object.keys(tunes);
+    tables.christmasTunes = Object.values(tunes);
+    if (names.length > 16 || tables.christmasTunes.some(file => !/^[a-z0-9-]+\.wav$/.test(file)))
+      throw Error('Invalid Christmas tune catalogue');
+    tables.christmasCues = recording.cues.map(c => {
+      const tune = names.indexOf(c.tune);
+      if (tune < 0) throw Error('Unknown Christmas tune '+c.tune);
+      return [c.ms, c.station, tune, Number(c.down), Number(c.stops)];
+    });
+    out.push('#define HEMEL_CHRISTMAS_RECORDING 1');
+  }
   const changes = [],
     frames = [],
     previous = markers.map(() => [0, 0, '', 0]);

@@ -13,5 +13,5 @@ add_custom_command(OUTPUT "${PANEL_ASSETS}"
             "${PANEL_DIR}/../public/train-label.mjs" "${PANEL_DIR}/../public/station-codes.mjs"
             "${PANEL_DIR}/../public/rail-symbols.mjs" "${PANEL_DIR}/../public/style.css" "${PANEL_DIR}/../public/data/corridor.json"
             "${PANEL_DIR}/../public/data/replay.json" "${PANEL_DIR}/../public/data/hemel-replay.json"
-            "${PANEL_DIR}/../public/data/watford-replay.json"
+            "${PANEL_DIR}/../public/data/watford-replay.json" "${PANEL_DIR}/../public/data/christmas-replay.json"
     VERBATIM)

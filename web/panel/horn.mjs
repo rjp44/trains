@@ -8,11 +8,13 @@ export function trainSound() {
     volume = readSetting('volume', 70);
   const stored = readSetting('quietWindows');
   const windows = Array.from({length: 3}, (_, i) => timeWindow(stored?.[i]));
-  let playing;
+  let playing, replaySource, replayGeneration = 0;
   const quiet = (now = Date.now()) => windows.some(w => inWindow(w, now));
 
   function load(file = 'train-horn.wav') {
-    if (!clips.has(file)) clips.set(file, fetch(new URL(file, import.meta.url))
+    if (!clips.has(file)) clips.set(file, Promise.resolve(file.startsWith('../data/') && globalThis.transportApp
+      ? transportApp.asset(file.slice(3), 'audio/wav') : new URL(file, import.meta.url))
+      .then(url => fetch(url))
       .then(response => {
         if (!response.ok) throw Error('Horn sample unavailable');
         return response.arrayBuffer();
@@ -53,7 +55,16 @@ export function trainSound() {
       saveSetting('volume', volume);
     },
     playBus() { return this.play(true, true, "bus-alert.wav"); },
+    stopReplay() {
+      ++replayGeneration;
+      if (replaySource) {
+        replaySource.stop();
+        replaySource = undefined;
+        next = 0;
+      }
+    },
     async play(down, stops, file) {
+      const replay = file?.startsWith('../data/'), generation = replayGeneration;
       // Let an arrival follow an advance clip that is still playing.
       const deadline = performance.now() + 30000;
       while (file === 'bus-alert.wav' && audible(stops) && (pending || context.currentTime < next)) {
@@ -66,7 +77,7 @@ export function trainSound() {
       const requested = performance.now();
       try {
         const buffer = await load(file);
-        if (!buffer || !audible(stops) || performance.now() - requested > 3500) return;
+        if (!buffer || (replay && generation !== replayGeneration) || !audible(stops) || performance.now() - requested > 3500) return;
         const source = context.createBufferSource(), gain = context.createGain();
         source.buffer = buffer;
         gain.gain.value = volume / 100;
@@ -82,7 +93,11 @@ export function trainSound() {
         next = context.currentTime + buffer.duration;
         source.start();
         playing = source;
-        source.onended = () => { if (playing === source) playing = undefined; };
+        if (replay) replaySource = source;
+        source.onended = () => {
+          if (playing === source) playing = undefined;
+          if (replaySource === source) replaySource = undefined;
+        };
         const now = Date.now(), untilMinute = 60000 - now % 60000;
         if (untilMinute < buffer.duration * 1000 && quiet(now + untilMinute))
           source.stop(context.currentTime + untilMinute / 1000);

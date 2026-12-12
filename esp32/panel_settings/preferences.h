@@ -25,4 +25,7 @@ bool gateBacklight(bool off);
 void hornInit();
 void busAlert();
 void trainHorn(bool down, bool bookedStop);
+// Takes ownership of a validated, heap-allocated stereo WAV including its header.
+void replayHorn(bool down, bool bookedStop, uint8_t *wave, unsigned frames);
+void stopReplayHorn();
 } // namespace panel

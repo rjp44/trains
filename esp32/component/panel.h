@@ -8,12 +8,13 @@
 // Call on the LVGL thread. The attached display must match the generated profile.
 namespace hemel {
 enum class View { Sector, Hemel, Watford };
-enum class Sample { Sector, Hemel, Watford };
+enum class Sample { Sector, Hemel, Watford, Christmas };
 int width();
 int height();
 bool attach(lv_display_t *display);
 void view(View value);
 #ifdef TRANSPORT_CORE
+bool hasChristmasReplay();
 void watchOptions(lv_obj_t *parent);
 const char *watchedStation();
 void setLiveAreas(const char *areas);

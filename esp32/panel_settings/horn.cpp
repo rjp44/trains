@@ -8,6 +8,9 @@
 #include "freertos/task.h"
 #include <algorithm>
 #include <cmath>
+#include <atomic>
+#include <cstdlib>
+#include <memory>
 
 namespace {
 extern const uint8_t wavStart[] asm("_binary_train_horn_wav_start");
@@ -19,18 +22,22 @@ struct Entry {
     uint32_t tick;
     hemel::Direction direction;
     bool bookedStop, bus;
+    uint8_t *wave = nullptr;
+    unsigned frames = 0;
+    uint32_t generation = 0;
 };
 constexpr gpio_num_t mute = GPIO_NUM_30;
+std::atomic<uint32_t> replayGeneration{0};
 QueueHandle_t entries;
 i2s_chan_handle_t tx;
 
 bool play(const Entry &entry, unsigned volume) {
     int16_t pcm[block * 2];
-    const auto *samples = (entry.bus ? busStart : wavStart) + horn::headerBytes;
+    const auto *samples = (entry.wave ? entry.wave : entry.bus ? busStart : wavStart) + horn::headerBytes;
     const auto frameBytes = entry.bus ? sizeof(int16_t) : horn::bytesPerFrame;
-    const unsigned frames = ((entry.bus ? busEnd : wavEnd) - samples) / frameBytes;
+    const unsigned frames = entry.wave ? entry.frames : ((entry.bus ? busEnd : wavEnd) - samples) / frameBytes;
     for (unsigned offset = 0; offset < frames; offset += block) {
-        if (panel::quietNow()) break;
+        if (panel::quietNow() || (entry.wave && entry.generation != replayGeneration.load())) break;
         const unsigned n = std::min(block, frames - offset);
         if (entry.bus) horn::renderMono(samples, offset, n, pcm);
         else horn::render(samples, entry.direction, offset, n, pcm);
@@ -48,6 +55,8 @@ void playback(void *) {
     Entry entry;
     for (;;) {
         xQueueReceive(entries, &entry, portMAX_DELAY);
+        // Replay samples are unpacked on demand. Release even skipped or interrupted alerts.
+        std::unique_ptr<uint8_t, decltype(&free)> wave(entry.wave, &free);
         const auto mode = panel::sound();
         const auto gain = panel::volume();
         if (!gain || mode == panel::Sound::Off || (mode == panel::Sound::Stops && !entry.bookedStop) || panel::quietNow())
@@ -107,3 +116,10 @@ void panel::trainHorn(bool down, bool bookedStop) {
     if (entries)
         xQueueSend(entries, &entry, 0);
 }
+
+void panel::replayHorn(bool down, bool bookedStop, uint8_t *wave, unsigned frames) {
+    const Entry entry{xTaskGetTickCount(), down ? hemel::Direction::Down : hemel::Direction::Up,
+                      bookedStop, false, wave, frames, replayGeneration.load()};
+    if (!entries || xQueueSend(entries, &entry, 0) != pdTRUE) free(wave);
+}
+void panel::stopReplayHorn() { ++replayGeneration; }
