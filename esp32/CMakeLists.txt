@@ -62,6 +62,12 @@ if(BUILD_TESTING AND PANEL_WIDTH EQUAL 1024 AND PANEL_HEIGHT EQUAL 600)
     add_test(NAME lakes_rail_report_transitions COMMAND lakes-rail-events-test)
     add_test(NAME touchscreen_settings COMMAND panel-settings-test)
     add_test(NAME directional_stereo_pcm COMMAND hemel-horn-test)
+    add_executable(christmas-refresh-test ../tests/conformance/christmas-refresh.cpp
+        component/panel.cpp component/wire.cpp "${PANEL_ASSETS}")
+    target_include_directories(christmas-refresh-test PRIVATE component "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_features(christmas-refresh-test PRIVATE cxx_std_17)
+    target_link_libraries(christmas-refresh-test PRIVATE lvgl::lvgl)
+    add_test(NAME christmas_snow_redraw_budget COMMAND christmas-refresh-test)
     add_test(NAME recorded_panels
         COMMAND "${PANEL_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/smoke.mjs" $<TARGET_FILE:hemel-sim>)
     add_test(NAME live_input_and_touch

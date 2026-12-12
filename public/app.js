@@ -1121,6 +1121,15 @@ function seek(time, sound = false) {
 }
 const recordings = new Map();
 let modeRequest = 0;
+let activeSource = 'live';
+const quickSource = $('quick-source');
+quickSource.onchange = () => {
+  if (quickSource.value === 'live') switchMode('live');
+  else {
+    $('sample').value = quickSource.value;
+    switchMode('replay', true);
+  }
+};
 async function switchMode(next, fitRecording = false) {
   const requestId = ++modeRequest;
   if (next !== 'live') {
@@ -1128,7 +1137,11 @@ async function switchMode(next, fitRecording = false) {
     try {
       if (!recordings.has(sample)) recordings.set(sample, await request(sample));
     } catch {
-      if (requestId === modeRequest) $('notice').textContent = 'The recorded sample could not be loaded.';
+      if (requestId === modeRequest) {
+        quickSource.value = activeSource;
+        if (activeSource !== 'live') $('sample').value = activeSource;
+        $('notice').textContent = 'The recorded sample could not be loaded.';
+      }
       return;
     }
     if (requestId !== modeRequest) return;
@@ -1147,6 +1160,8 @@ async function switchMode(next, fitRecording = false) {
   if (next !== 'preview') saveSetting('hemel.christmas', christmas);
   monitor.reset();
   mode = next;
+  activeSource = next === 'replay' ? $('sample').value : 'live';
+  quickSource.value = activeSource;
   inspectedSignal = false;
   if (popout.open) popout.close();
   trainSelection = null;
@@ -1366,6 +1381,7 @@ window.addEventListener('pagehide', feed.stop);
 window.addEventListener('pageshow', syncLiveFeed);
 const hasChristmas = !globalThis.transportApp || transportApp.manifest.data?.includes('christmas-replay.json');
 if (!hasChristmas) $('sample').querySelector('[value="' + christmasSample + '"]').remove();
+for (const option of $('sample').options) quickSource.append(option.cloneNode(true));
 if (hasChristmas && readSetting('hemel.christmas', false)) {
   $('sample').value = christmasSample;
   await switchMode('replay');

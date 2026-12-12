@@ -38,10 +38,11 @@ struct Masks {
     }
 };
 } // namespace
-ToolbarButton toolbarButton(int x, int y, int width) {
+ToolbarButton toolbarButton(int x, int y, int width, bool hasSourcePicker) {
     if (y < 0 || y >= toolbarHeight || x < 0 || x >= width) return ToolbarButton::None;
     if (x < margin + buttonWidth + 2) return ToolbarButton::Settings;
     if (x >= width - margin - buttonWidth - 2) return ToolbarButton::Theme;
+    if (hasSourcePicker && std::abs(x - width / 2) < sourceButtonWidth / 2) return ToolbarButton::Source;
     return ToolbarButton::None;
 }
 void drawToolbar(uint16_t *pixels, bool portrait, bool dark, AppearanceMode mode) {

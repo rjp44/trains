@@ -34,6 +34,10 @@ int main() {
         assert(toolbarButton(width - 24, 24, width) == ToolbarButton::Theme);
         assert(toolbarButton(24, toolbarHeight, width) == ToolbarButton::None);
         assert(toolbarButton(width / 2, 24, width) == ToolbarButton::None);
+        assert(toolbarButton(width / 2, 36, width, true) == ToolbarButton::Source);
+        assert(toolbarButton(width / 2, toolbarHeight, width, true) == ToolbarButton::None);
+        assert(toolbarButton(24, 24, width, true) == ToolbarButton::Settings);
+        assert(toolbarButton(width - 24, 24, width, true) == ToolbarButton::Theme);
         std::vector<uint16_t> image(1024 * 600, 0);
         drawToolbar(image.data(), portrait, false, AppearanceMode::Light);
         auto at = [&](int x, int y) { return portrait ? x * 1024 + 1023 - y : y * 1024 + x; };

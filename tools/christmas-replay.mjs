@@ -46,21 +46,39 @@ const running = routes.map(route => {
   return {...route, berths, down, offset, hemelStep};
 });
 const hhmm = time => new Date(time).toISOString().slice(11,16).replace(':','');
+const clock = time => new Date(time).toISOString().slice(11,16);
 const frames = [], hemelCalls = {}, cues = [];
 let previousValues = {}, previousServices = '';
 const lastStation = new Map();
-// Down Slow approach from Kings Langley to Hemel platform 3. Dwell there until the loop ends.
-const approach = layout.tracks.find(t => t.id === 'DS').berths
-  .filter(b => b.mile >= -3.5625 && b.mile <= 0).sort((a,b) => a.mile - b.mile);
-const birthdayStart = 118;
-const birthdayArrival = birthdayStart + approach.length - 1;
-const arrival = hhmm(startTime + birthdayArrival * stepMs);
-const birthday = {id:'XM1B25BD25', uid:'X00040', head:'1B25', operator:'bd',
-  origin:'Pickering', destination:'Hemel Hempstead', departure:'0745', arrival, delay:0};
-hemelCalls[birthday.id] = {uid:birthday.uid, booked:arrival.slice(0,2)+':'+arrival.slice(2), delay:0};
+// Work backwards from the joint arrival, one berth per replay step. On the Abbey
+// branch the ordinary panel uses station reports, then the real platform 11 berth.
+const birthdayArrival = 124;
+const watford = layout.stations.find(s => s.code === 'WFJ');
+const hemel = layout.stations.find(s => s.code === 'HML');
+const mainBerths = id => layout.tracks.find(t => t.id === id).berths;
+const inbound = id => mainBerths(id).filter(b => b.mile <= hemel.mile).sort((a,b) => a.mile - b.mile);
+const downFast = inbound('DF'), downSlow = inbound('DS');
+const upSlow = mainBerths('US').filter(b => b.mile <= watford.mile).sort((a,b) => b.mile - a.mile);
+const abbey = layout.branches.find(branch => branch.id === 'abbey');
+const branchStops = abbey.stations.filter(s => s.code !== watford.code).sort((a,b) => b.distance-a.distance);
+const platform11 = abbey.tracks[0].berths.filter(b => b.platform === '11');
+const fastStart = birthdayArrival - downFast.length + 1;
+const slowReturn = birthdayArrival - downSlow.length + 1;
+const offscreenSteps = 6, stepsPerBranchStop = 2;
+const slowOutbound = slowReturn - offscreenSteps - upSlow.length;
+const platformStep = slowOutbound - 1;
+const abbeyStart = platformStep - stepsPerBranchStop * branchStops.length;
+const arrivalTime = startTime + birthdayArrival * stepMs;
+const birthdayService = {operator:'bd', destination:'Hemel Hempstead', arrival:hhmm(arrivalTime), delay:0};
+const pickering = {...birthdayService, id:'XM1B25BD25', uid:'X00040', head:'1B25', origin:'Pickering', departure:'0745'};
+const stAlbans = {...birthdayService, id:'XM1A25BD25', uid:'X00041', head:'1A25', origin:'St Albans',
+  departure:hhmm(startTime + abbeyStart * stepMs)};
+for (const service of [pickering,stAlbans])
+  hemelCalls[service.id] = {uid:service.uid, booked:clock(arrivalTime), delay:0};
 
 function placeTrain(values, services, berths, index, service) {
   const berth = berths[index];
+  if (values[berth.id]) throw Error('Two trains in berth '+berth.id);
   services[berth.id.slice(0,2)+'/'+service.head] = service;
   values[berth.id] = service.head;
   for (const b of [berth,berths[index-1]]) if (b?.bit) values[b.bit] = 'on';
@@ -92,12 +110,17 @@ for (let step = 0; step < 3 * stepsPerTrip; ++step) {
       lastStation.set(i,station);
     }
   }
-  if (step >= birthdayStart) {
-    placeTrain(values, services, approach, Math.min(step-birthdayStart, approach.length-1), birthday);
-    if (step === birthdayArrival)
-      cues.push({ms:time-startTime, station:'HML', tune:'birthday', down:true, stops:true});
-  }
+  if (step === platformStep) placeTrain(values, services, platform11, 0, stAlbans);
+  if (step >= slowOutbound && step < slowOutbound + upSlow.length)
+    placeTrain(values, services, upSlow, step-slowOutbound, stAlbans);
+  if (step >= slowReturn)
+    placeTrain(values, services, downSlow, Math.min(step-slowReturn, downSlow.length-1), stAlbans);
+  if (step >= fastStart)
+    placeTrain(values, services, downFast, Math.min(step-fastStart, downFast.length-1), pickering);
+  if (step === birthdayArrival)
+    cues.push({ms:time-startTime, station:'HML', tune:'birthday', down:true, stops:true});
   for (const key of Object.keys(previousValues)) if (!(key in values)) values[key] = '';
+  const firstFrame = frames.length;
   const serviceSnapshot = JSON.stringify(services);
   for (const area of layout.areas) {
     const delta = Object.fromEntries(Object.entries(values).filter(([key,v]) =>
@@ -108,6 +131,13 @@ for (let step = 0; step < 3 * stepsPerTrip; ++step) {
       if (serviceSnapshot !== previousServices) {frame.services = services;previousServices = serviceSnapshot;}
       frames.push(frame);
     }
+  }
+  const branchStep = step - abbeyStart;
+  const stop = branchStops[Math.floor(branchStep / stepsPerBranchStop)];
+  if (!step || step === platformStep || (stop && branchStep % stepsPerBranchStop === 0)) {
+    const reports = stop ? [{...stAlbans, station:stop.code, action:'departed', at:clock(time)}] : [];
+    if (frames.length === firstFrame) frames.push({time, received:time});
+    frames[firstFrame].abbey = {available:true, checked:time, reports};
   }
   previousValues = values;
 }

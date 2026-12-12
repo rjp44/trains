@@ -31,6 +31,58 @@ int replaySelection = -1;
 uint32_t replayStart, holdStart;
 bool held;
 uint32_t now() { return esp_timer_get_time() / 1000; }
+int sourceCount() { return hemel::regionalLayout() ? 2 : hemel::hasChristmasReplay() ? 5 : 4; }
+const char *sourceName(int index) {
+    constexpr const char *names[] = {"Live", "Sector replay", "Hemel replay", "Watford replay", "Christmas Day demo"};
+    return hemel::regionalLayout() && index == 1 ? "Recorded movements" : names[index];
+}
+void selectSource(int selected) {
+    if (selected == replaySelection) return;
+    const bool leavingChristmas = replaySelection == static_cast<int>(hemel::Sample::Christmas);
+    panel::stopReplayHorn();
+    replaySelection = selected;
+    const bool christmas = selected == static_cast<int>(hemel::Sample::Christmas);
+    if (hemel::hasChristmasReplay()) transport::saveView("hemel_xmas", uint8_t(christmas));
+    setManualReplay(selected >= 0);
+    if (selected >= 0) {
+        hemel::replay(static_cast<hemel::Sample>(selected));
+        if (!hemel::regionalLayout()) hemel::view(christmas ? hemel::View::Sector : static_cast<hemel::View>(selected));
+        replayStart = now();
+    } else if (leavingChristmas) {
+        // While a fresh live snapshot is pending, return to the normal startup recording.
+        hemel::replay(static_cast<hemel::Sample>(transport::defaultRecording));
+        replayStart = now();
+    }
+}
+
+lv_obj_t *sourceMenu;
+void closeSourceMenu() {
+    if (!sourceMenu) return;
+    lv_obj_delete_async(sourceMenu);
+    sourceMenu = nullptr;
+}
+void openSourceMenu() {
+    sourceMenu = lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(sourceMenu);
+    lv_obj_set_size(sourceMenu, lv_pct(100), lv_pct(100));
+    lv_obj_remove_flag(sourceMenu, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(sourceMenu, [](lv_event_t *) { closeSourceMenu(); }, LV_EVENT_CLICKED, nullptr);
+    auto *list = lv_obj_create(sourceMenu);
+    lv_obj_set_size(list, transport::sourceButtonWidth, LV_SIZE_CONTENT);
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, transport::toolbarHeight);
+    lv_obj_set_style_pad_all(list, 5, 0);
+    lv_obj_set_style_pad_row(list, 3, 0);
+    lv_obj_set_style_bg_color(list, lv_color_hex(hemel::isLight() ? 0xf3f5ef : 0x172c28), 0);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    for (int i = 0; i < sourceCount(); ++i) {
+        panel::option(list, sourceName(i), [](lv_event_t *e) {
+            const int index = int(reinterpret_cast<uintptr_t>(lv_event_get_user_data(e)));
+            closeSourceMenu();
+            selectSource(index - 1);
+        }, i, i == replaySelection + 1);
+        lv_obj_set_width(lv_obj_get_child(list, -1), lv_pct(100));
+    }
+}
 void hemelOptions(lv_obj_t *parent) {
     auto row = panel::optionRow(parent, "View");
     for (unsigned i = 0; i < 3; ++i)
@@ -56,29 +108,11 @@ void hemelOptions(lv_obj_t *parent) {
             panel::refreshAppPage();
         }, i, hemel::friendlyLabels() == (i == 1));
     row = panel::optionRow(parent, "Data source");
-    constexpr const char *sources[] = {"Live", "Sector replay", "Hemel replay", "Watford replay", "Christmas Day demo"};
-    for (int i = 0; i < (hemel::regionalLayout() ? 2 : hemel::hasChristmasReplay() ? 5 : 4); ++i) {
-        panel::option(row, hemel::regionalLayout() && i == 1 ? "Recorded movements" : sources[i], [](lv_event_t *e) {
-            int selected = int(reinterpret_cast<uintptr_t>(lv_event_get_user_data(e))) - 1;
-            if (selected == replaySelection) return;
-            const bool leavingChristmas = replaySelection == static_cast<int>(hemel::Sample::Christmas);
-            panel::stopReplayHorn();
-            replaySelection = selected;
-            const bool christmas = selected == static_cast<int>(hemel::Sample::Christmas);
-            if (hemel::hasChristmasReplay()) transport::saveView("hemel_xmas", uint8_t(christmas));
-            setManualReplay(selected >= 0);
-            if (selected >= 0) {
-                hemel::replay(static_cast<hemel::Sample>(selected));
-                if (!hemel::regionalLayout()) hemel::view(christmas ? hemel::View::Sector : static_cast<hemel::View>(selected));
-                replayStart = now();
-            } else if (leavingChristmas) {
-                // While a fresh live snapshot is pending, return to the normal startup recording.
-                hemel::replay(static_cast<hemel::Sample>(transport::defaultRecording));
-                replayStart = now();
-            }
+    for (int i = 0; i < sourceCount(); ++i)
+        panel::option(row, sourceName(i), [](lv_event_t *e) {
+            selectSource(int(reinterpret_cast<uintptr_t>(lv_event_get_user_data(e))) - 1);
             panel::refreshAppPage();
         }, i, i == replaySelection + 1);
-    }
 }
 void drawLakes() {
     lakes::render(crowpanel_back_buffer(), now());
@@ -97,7 +131,7 @@ void contacts(const TouchFrame &frame) {
     static Point previousCentre, uiPoint, scrollPoint;
     static float previousSpan;
     static bool eligible, pinched, uiMulti, scrolled;
-    if (panel::settingsOpen() || (!isLakes && !isHemel) || uiMulti) {
+    if (sourceMenu || panel::settingsOpen() || (!isLakes && !isHemel) || uiMulti) {
         if (frame.count >= 2 && !uiMulti) {
             uiMulti = true;
             for (auto *dev = lv_indev_get_next(nullptr); dev; dev = lv_indev_get_next(dev))
@@ -114,7 +148,7 @@ void contacts(const TouchFrame &frame) {
     bool portrait = isLakes && lakes::portraitView();
     auto logicalY = [&](Point p) { return portrait ? 1023 - p.x : p.y; };
     auto button = [&](Point p) {
-        return toolbarButton(portrait ? p.y : p.x, logicalY(p), portrait ? 600 : 1024);
+        return toolbarButton(portrait ? p.y : p.x, logicalY(p), portrait ? 600 : 1024, isHemel);
     };
     auto onToolbar = [&](Point p) {
         return isLakes ? button(p) != ToolbarButton::None : logicalY(p) < toolbarHeight;
@@ -156,6 +190,10 @@ void contacts(const TouchFrame &frame) {
         if (onToolbar(start) || (!isLakes && onToolbar(end))) {
             if (gesture.dragged || button(start) != button(end)) break;
             if (isLakes) lakes::dismissDetails(now());
+            if (button(end) == ToolbarButton::Source) {
+                initialConnectionPending = false;
+                openSourceMenu();
+            }
             if (button(end) == ToolbarButton::Settings) settings();
             if (button(end) == ToolbarButton::Theme) {
                 transport::toggleAppearance();

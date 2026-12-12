@@ -453,7 +453,14 @@ void drawControls(lv_layer_t *layer) {
     drawCorridorLegend(layer);
     box(layer, 0, 0, panelWidth, transport::toolbarHeight, Board);
     const char *viewName = hemel::viewName(currentView());
-    text(layer, 60, transport::toolbarHeight / 2, panelWidth - 120, viewName, 16, Text);
+    text(layer, 60, 14, panelWidth - 120, viewName, 16, Text);
+    const char *states[] = {"Waiting", "Live", "Partial", "Stale", "Replay"};
+    const char *status = liveMode ? (offline ? "Link lost" : states[feedStatus])
+                                  : recording == &christmasRecording ? "Christmas Day demo" : "Replay";
+    char pickerLabel[48];
+    std::snprintf(pickerLabel, sizeof(pickerLabel), "%s  %s", status, LV_SYMBOL_DOWN);
+    text(layer, (panelWidth - transport::sourceButtonWidth)/2, 36, transport::sourceButtonWidth,
+         pickerLabel, 14, Text);
 #else
     const char *viewName = scene == &hemelScene ? "Hemel" : scene == &watfordScene ? "Watford" : "15 miles";
     const char *labels[] = {viewName, palette == darkPalette ? "Light" : "Dark"};
@@ -464,12 +471,14 @@ void drawControls(lv_layer_t *layer) {
     }
 #endif
     {
+#ifndef TRANSPORT_CORE
         const char *statuses[] = {"Waiting", "Live", "Partial", "Stale", "Replay"};
         text(layer, 2, panelHeight - 22, button(0).w,
              !liveMode ? "Replay"
              : offline ? "Link lost"
                        : statuses[feedStatus],
              12, Muted);
+#endif
         if (liveMode && observedAt) {
             char time[10];
             std::snprintf(time, sizeof(time), "%02u:%02uZ", unsigned(observedAt / 3600 % 24),
@@ -709,26 +718,34 @@ void prepareBackground(lv_event_t *) {
 }
 #endif
 #if defined(TRANSPORT_CORE) || defined(HEMEL_CHRISTMAS_RECORDING)
-constexpr uint32_t snowFrameMs = 100;
-void drawSnow(lv_layer_t *layer, uint32_t tick) {
+// The CrowPanel copies an entire RGB565 frame for each refresh. Snow borrows
+// the normal train/UI redraws, so an idle diagram costs no extra screen copies.
+void drawSnow(lv_layer_t *layer, uint32_t elapsedMs) {
     lv_draw_line_dsc_t line;
     lv_draw_line_dsc_init(&line);
     line.color = colour(Muted);
     line.opa = LV_OPA_60;
     line.width = 1;
-    for (int i = 0; i < 30; ++i) {
-        const int drift = std::abs(int((tick + 19 * i) % 96) - 48) / 2;
-        const int x = (i * 379 + drift) % panelWidth;
-        const int y = int((i * 181 + tick * (2 + i % 3)) % (panelHeight + 12)) - 6;
-        const int radius = 2 + i % 3;
-        auto stroke = [&](int dx, int dy) {
-            line.p1.x = x - dx; line.p1.y = y - dy;
-            line.p2.x = x + dx; line.p2.y = y + dy;
+    for (int i = 0; i < 2; ++i) {
+        const int r = 7 + i * 2;
+        const int phase = int(elapsedMs / (480 + i * 140)) + panelHeight * (1 + 2*i) / 4;
+        const int x = panelWidth * (1 + 2*i) / 4 + std::abs(phase % 80 - 40) - 20;
+        const int y = phase % (panelHeight + 2*r) - r;
+        const int w = r - 1, h = r / 2;
+        const lv_point_t tips[] = {{0,-r}, {w,-h}, {w,h}, {0,r}, {-w,h}, {-w,-h}};
+        auto stroke = [&](int ax, int ay, int bx, int by) {
+            line.p1.x = x + ax; line.p1.y = y + ay;
+            line.p2.x = x + bx; line.p2.y = y + by;
             lv_draw_line(layer, &line);
         };
-        stroke(0, radius);
-        stroke(radius, radius / 2);
-        stroke(radius, -radius / 2);
+        for (int arm = 0; arm < 6; ++arm) {
+            const auto tip = tips[arm];
+            if (arm < 3) stroke(-tip.x, -tip.y, tip.x, tip.y);
+            for (const int side : {1, 5}) {
+                const auto twig = tips[(arm + side) % 6];
+                stroke(tip.x/2, tip.y/2, tip.x/2 + twig.x/3, tip.y/2 + twig.y/3);
+            }
+        }
     }
 }
 #endif
@@ -745,7 +762,7 @@ void draw(lv_event_t *event) {
 #endif
         drawInfrastructure(layer);
 #if defined(TRANSPORT_CORE) || defined(HEMEL_CHRISTMAS_RECORDING)
-    if (!liveMode && !offline && recording == &christmasRecording) drawSnow(layer, cursor / snowFrameMs);
+    if (!liveMode && !offline && recording == &christmasRecording) drawSnow(layer, cursor);
 #endif
     for (const auto &m : scene->markers) {
         if (m.radius)
@@ -1011,9 +1028,6 @@ void seek(uint32_t position, uint32_t wall) {
         for (; next != christmasCues.end() && next->ms <= position; ++next)
             if (!strcmp(next->station, watchedStation())) playReplayCue(*next);
     }
-#endif
-#if defined(TRANSPORT_CORE) || defined(HEMEL_CHRISTMAS_RECORDING)
-    if (recording == &christmasRecording && position / snowFrameMs != cursor / snowFrameMs) invalidate();
 #endif
     if (position < cursor)
         reset();

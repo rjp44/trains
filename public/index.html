@@ -36,8 +36,12 @@
             <button id="live" aria-pressed="true">Live feed</button
             ><button id="replay" aria-pressed="false">Recorded replay</button>
           </div>
-          <div class="source-status" role="status">
-            <i id="indicator"></i><b id="status">Connecting</b><time id="asof"></time>
+          <div class="source-status">
+            <label class="source-picker">
+              <span role="status"><i id="indicator"></i><b id="status">Connecting</b></span>
+              <select id="quick-source" aria-label="Data source"><option value="live">Live feed</option></select>
+            </label>
+            <time id="asof"></time>
           </div>
           <span class="mini" id="areas"></span>
         </div>
