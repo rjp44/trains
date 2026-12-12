@@ -7,6 +7,7 @@
 struct WifiNetwork {
     std::string ssid;
     bool secured;
+    bool saved = false;
 };
 struct WifiStatus {
     std::string message;
@@ -22,4 +23,5 @@ bool wifi_needs_setup();
 WifiStatus wifi_status();
 unsigned wifi_revision();
 bool wifi_scan();
+bool wifi_join_saved(std::string_view ssid);
 bool wifi_join(std::string_view ssid, std::string_view password);

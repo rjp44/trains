@@ -212,7 +212,9 @@ void choose(lv_event_t *e) {
     size_t i = value(e);
     hidden = i >= network.networks.size();
     selected = hidden ? "" : network.networks[i].ssid;
-    if (!hidden && !network.networks[i].secured) {
+    if (!hidden && network.networks[i].saved) {
+        wifi_join_saved(selected);
+    } else if (!hidden && !network.networks[i].secured) {
         wifi_join(selected, "");
     } else
         editing = true;
@@ -244,10 +246,20 @@ void networks() {
             render();
         });
     for (size_t i = first; i < std::min(first + perPage, network.networks.size()); ++i) {
-        auto *b = button(content, network.networks[i].ssid.c_str(), choose, i);
-        lv_obj_set_width(b, lv_pct(100));
-        if (network.busy)
-            lv_obj_add_state(b, LV_STATE_DISABLED);
+        const auto &entry = network.networks[i];
+        auto *row = group(content, LV_FLEX_FLOW_ROW);
+        auto *b = button(row, entry.ssid.c_str(), choose, i);
+        lv_obj_set_flex_grow(b, 1);
+        if (network.busy) lv_obj_add_state(b, LV_STATE_DISABLED);
+        if (entry.secured && entry.saved) {
+            auto *edit = button(row, "Change password", [](lv_event_t *e) {
+                selected = network.networks[value(e)].ssid;
+                hidden = false;
+                editing = true;
+                render();
+            }, i);
+            if (network.busy) lv_obj_add_state(edit, LV_STATE_DISABLED);
+        }
     }
 }
 void levelText(int n) {

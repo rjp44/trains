@@ -1,4 +1,5 @@
 #include "wifi.h"
+#include "wifi-profiles.h"
 #include "netlog.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -24,10 +25,9 @@ static_assert(CONFIG_ESP_HOSTED_SDIO_BUS_WIDTH == 4 && CONFIG_ESP_HOSTED_SDIO_SL
               CONFIG_ESP_HOSTED_SDIO_PIN_D0 == 17 && CONFIG_ESP_HOSTED_SDIO_PIN_D1 == 16 &&
               CONFIG_ESP_HOSTED_SDIO_PIN_D2 == 15 && CONFIG_ESP_HOSTED_SDIO_PIN_D3 == 14 &&
               CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE == 32);
-struct Credentials {
-    uint8_t ssid[32], pass[64];
-}; // Same blob as the original USB provisioner.
-enum class Request { Scan, Join };
+using panel::wifi::Credentials;
+using panel::wifi::Profiles;
+enum class Request { Scan, Join, Rejoin };
 struct Command {
     Request kind;
     Credentials credentials;
@@ -48,24 +48,49 @@ void message(const char *s, bool busy = false) {
     status.busy = busy;
     ++status.revision;
 }
-bool store(const Credentials &c) {
-    nvs_handle_t n;
-    if (nvs_open("hemel", NVS_READWRITE, &n) != ESP_OK)
-        return false;
-    bool ok = nvs_set_blob(n, "wifi", &c, sizeof(c)) == ESP_OK && nvs_commit(n) == ESP_OK;
-    nvs_close(n);
-    return ok;
+// Only the station worker and the USB provisioner write Wi-Fi profiles.
+std::mutex storageLock;
+esp_err_t readProfiles(nvs_handle_t n, Profiles &profiles) {
+    size_t bytes = 0;
+    const char *key = "wifi_saved";
+    auto err = nvs_get_blob(n, key, nullptr, &bytes);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        key = "wifi"; // Read the existing single-network record on upgrade.
+        err = nvs_get_blob(n, key, nullptr, &bytes);
+    }
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    if (!bytes || bytes % sizeof(Credentials)) return ESP_ERR_INVALID_SIZE;
+    Profiles loaded(bytes / sizeof(Credentials));
+    if ((err = nvs_get_blob(n, key, loaded.data(), &bytes)) != ESP_OK) return err;
+    if (std::any_of(loaded.begin(), loaded.end(), [](const auto &entry) { return !entry.ssid[0]; }))
+        return ESP_ERR_INVALID_ARG;
+    profiles = std::move(loaded);
+    return ESP_OK;
 }
-Credentials savedNetwork() {
-    Credentials c{};
+Profiles savedNetworks() {
+    std::lock_guard guard(storageLock);
+    Profiles profiles;
     nvs_handle_t n;
     if (nvs_open("hemel", NVS_READONLY, &n) == ESP_OK) {
-        size_t size = sizeof(c);
-        if (nvs_get_blob(n, "wifi", &c, &size) != ESP_OK || size != sizeof(c))
-            c = {};
+        readProfiles(n, profiles);
         nvs_close(n);
     }
-    return c;
+    return profiles;
+}
+bool store(const Credentials &c, bool confirmed, Profiles *updated = nullptr) {
+    std::lock_guard guard(storageLock);
+    nvs_handle_t n;
+    if (nvs_open("hemel", NVS_READWRITE, &n) != ESP_OK) return false;
+    Profiles profiles;
+    auto err = readProfiles(n, profiles);
+    if (err == ESP_OK && panel::wifi::remember(profiles, c, confirmed)) {
+        err = nvs_set_blob(n, "wifi_saved", profiles.data(), profiles.size() * sizeof(Credentials));
+        if (err == ESP_OK) err = nvs_commit(n);
+    }
+    nvs_close(n);
+    if (err == ESP_OK && updated) *updated = std::move(profiles);
+    return err == ESP_OK;
 }
 void event(void *, esp_event_base_t base, int32_t id, void *data) {
     bool up = base == IP_EVENT && id == IP_EVENT_STA_GOT_IP;
@@ -100,7 +125,11 @@ void disconnect() {
         xEventGroupWaitBits(events, lostIP, pdTRUE, pdFALSE, pdMS_TO_TICKS(1600));
     xEventGroupClearBits(events, gotIP | lostIP);
 }
-void scan() {
+bool isSaved(const Profiles &profiles, const WifiNetwork &network) {
+    const auto *c = panel::wifi::find(profiles, network.ssid);
+    return c && bool(c->pass[0]) == network.secured;
+}
+void scan(const Profiles &profiles) {
     wifi_scan_config_t cfg{};
     if (esp_wifi_scan_start(&cfg, true) != ESP_OK) {
         message("Scan failed. Tap Scan again.");
@@ -127,6 +156,7 @@ void scan() {
             list.push_back({name, ap.authmode != WIFI_AUTH_OPEN});
     }
     std::lock_guard guard(lock);
+    for (auto &network : list) network.saved = isSaved(profiles, network);
     status.networks = std::move(list);
     ESP_LOGI("panel_wifi", "Scan found %u network names", unsigned(status.networks.size()));
     status.message = status.networks.empty() ? "No networks found." : "Choose a network.";
@@ -134,15 +164,19 @@ void scan() {
     ++status.revision;
 }
 void worker(void *) {
-    auto saved = savedNetwork();
+    auto saved = savedNetworks();
+    size_t nextSaved = 0;
+    Credentials candidate{};
+    if (!saved.empty()) candidate = saved[nextSaved++];
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    if (esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK ||
-        !esp_netif_create_default_wifi_sta() ||
-        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, event, nullptr) != ESP_OK ||
-        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, event, nullptr) != ESP_OK ||
-        esp_wifi_init(&init) != ESP_OK || esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK ||
-        esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
-        (saved.ssid[0] && !configure(saved)) || esp_wifi_start() != ESP_OK) {
+    const bool initialized = esp_netif_init() == ESP_OK && esp_event_loop_create_default() == ESP_OK &&
+        esp_netif_create_default_wifi_sta() &&
+        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, event, nullptr) == ESP_OK &&
+        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, event, nullptr) == ESP_OK &&
+        esp_wifi_init(&init) == ESP_OK && esp_wifi_set_storage(WIFI_STORAGE_RAM) == ESP_OK &&
+        esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK;
+    bool attempting = initialized && candidate.ssid[0] && configure(candidate);
+    if (!initialized || esp_wifi_start() != ESP_OK) {
         needsSetup = unavailable = true;
         netlog::record("wifi hardware init failed");
         message("Wi-Fi hardware unavailable.");
@@ -151,37 +185,33 @@ void worker(void *) {
     }
     // ESP-Hosted automatically connects on STA_START. Give that attempt time
     // to acquire a DHCP lease before the worker retries the saved profile.
-    needsSetup = !saved.ssid[0];
-    bool started = false, attempting = saved.ssid[0] != 0, trial = false;
-    Credentials candidate{};
+    needsSetup = saved.empty();
+    bool started = false, trial = false;
     constexpr int64_t joinTimeout = 60000;
     int64_t nextSample = 0;
     int64_t retry = 0, deadline = esp_timer_get_time() / 1000 + joinTimeout;
-    message(saved.ssid[0] ? "Connecting to saved network..." : "Choose a Wi-Fi network.");
+    message(!saved.empty() ? "Connecting to saved network..." : "Choose a Wi-Fi network.");
     for (;;) {
         const int64_t now = esp_timer_get_time() / 1000;
         EventBits_t bits = xEventGroupClearBits(events, gotIP | lostIP);
         if ((bits & gotIP) && (linkState.load() & 1)) {
-            if (trial && !associatedWith(candidate))
-                continue;
+            if (attempting && !associatedWith(candidate)) continue;
             needsSetup = false;
-            attempting = false;
             ESP_LOGI("panel_wifi", "Station obtained an IP address");
-            if (trial && store(candidate)) {
-                saved = candidate;
-                message("Connected. Network saved.");
-            } else if (trial) {
-                message("Connected, but could not save network.");
-            } else {
-                // Keep an unsuccessful replacement visible after reconnecting to the saved network.
+            if (attempting) {
+                const bool stored = store(candidate, true, &saved);
                 std::lock_guard guard(lock);
-                if (!status.busy && status.message.find("previous network") == std::string::npos) {
+                for (auto &network : status.networks) network.saved = isSaved(saved, network);
+                if (!stored) status.message = "Connected, but could not save network.";
+                else if (trial) status.message = "Connected. Network saved.";
+                else if (status.message.find("previous network") == std::string::npos)
                     status.message = "Connected.";
-                    ++status.revision;
-                }
+                status.busy = false;
+                ++status.revision;
             }
+            nextSaved = 0;
+            attempting = trial = false;
             candidate = {};
-            trial = false;
             if (!started) {
                 esp_sntp_config_t clock = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
                 const auto result = esp_netif_sntp_init(&clock);
@@ -192,14 +222,17 @@ void worker(void *) {
                 }
             }
         } else if ((bits & lostIP) || (attempting && now >= deadline)) {
-            needsSetup = true;
+            // Open first-run setup only after trying every remembered location.
+            if (saved.empty() || (!trial && attempting && nextSaved == saved.size())) needsSetup = true;
             if (attempting && !(bits & lostIP))
                 disconnect();
-            if (!attempting && !trial && saved.ssid[0])
+            if (!attempting && !trial && !saved.empty())
                 message("Connection lost. Reconnecting...");
-            if (trial)
-                message(saved.ssid[0] ? "Could not join. Restoring previous network."
+            if (trial) {
+                nextSaved = 0;
+                message(!saved.empty() ? "Could not join. Restoring previous network."
                                       : "Could not join. Check the name and password.");
+            }
             candidate = {};
             trial = false;
             attempting = false;
@@ -219,20 +252,30 @@ void worker(void *) {
                     disconnect();
                     attempting = false;
                 }
-                scan();
+                scan(saved);
                 retry = now + 1500;
             } else {
+                Credentials requested = cmd.credentials;
+                if (cmd.kind == Request::Rejoin) {
+                    const auto *known = panel::wifi::find(saved, requested.name());
+                    if (!known) {
+                        message("Saved network unavailable. Scan again.");
+                        continue;
+                    }
+                    requested = *known;
+                }
                 disconnect();
-                candidate = cmd.credentials;
+                candidate = requested;
                 trial = attempting = true;
                 deadline = now + joinTimeout;
                 if (!connect(candidate))
                     deadline = now;
             }
-        } else if (!(linkState.load() & 1) && !attempting && saved.ssid[0] && now >= retry) {
-            attempting = connect(saved);
-            deadline = now + joinTimeout;
-            retry = now + 4000;
+        } else if (!(linkState.load() & 1) && !attempting && !saved.empty() && now >= retry) {
+            if (nextSaved >= saved.size()) nextSaved = 0;
+            candidate = saved[nextSaved++];
+            attempting = true;
+            deadline = connect(candidate) ? now + joinTimeout : now;
         }
     }
 }
@@ -289,11 +332,17 @@ bool wifi_join(std::string_view ssid, std::string_view password) {
     memcpy(cmd.credentials.pass, password.data(), password.size());
     return request(cmd, "Connecting...");
 }
+bool wifi_join_saved(std::string_view ssid) {
+    Command cmd{Request::Rejoin, {}};
+    if (ssid.empty() || ssid.size() > sizeof(cmd.credentials.ssid)) return false;
+    memcpy(cmd.credentials.ssid, ssid.data(), ssid.size());
+    return request(cmd, "Connecting to saved network...");
+}
 void wifi_save(std::string_view command) {
     command.remove_prefix(3);
     const auto tab = command.find('\t');
     Credentials c{};
     bool ok = tab != command.npos && tab && decode(command.substr(0, tab), c.ssid, sizeof(c.ssid)) &&
-              decode(command.substr(tab + 1), c.pass, sizeof(c.pass)) && store(c);
+              decode(command.substr(tab + 1), c.pass, sizeof(c.pass)) && store(c, false);
     puts(ok ? "HEMEL_WIFI_SAVED" : "HEMEL_WIFI_INVALID");
 }

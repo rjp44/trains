@@ -3,13 +3,14 @@
 #include "../../firmware/core/main/watch-picker.h"
 #include "preferences.h"
 #include "wifi.h"
+#include "wifi-profiles.h"
 #include <cassert>
 #include <cstring>
 #include <string>
 #include <vector>
 
 namespace {
-WifiStatus networks{"Choose a network.", {{"Test secured", true}, {"Test open", false}}, false, 1};
+WifiStatus networks{"Choose a network.", {{"Test secured", true}, {"Test open", false}, {"Test remembered", true, true}}, false, 1};
 std::string joined, key;
 panel::Sound mode = panel::Sound::All;
 panel::DailyWindow dimSchedule;
@@ -45,6 +46,30 @@ void tap(const char *name) {
     assert(txt);
     tapControl(lv_obj_get_parent(txt));
 }
+void savedProfiles() {
+    using namespace panel::wifi;
+    Credentials home{}, away{};
+    // A full 32-byte SSID has no terminating null in the NVS record.
+    std::memset(home.ssid, 'H', sizeof(home.ssid));
+    std::memcpy(home.pass, "original", 8);
+    std::memcpy(away.ssid, "Away", 4); // Open network.
+    Profiles saved{home};
+    assert(remember(saved, away, true));
+    assert(saved.size() == 2 && saved[0].name() == "Away" && saved[1].name() == home.name());
+    assert(remember(saved, home, true));
+    assert(!remember(saved, home, true));
+
+    Credentials replacement = home;
+    std::memset(replacement.pass, 'P', sizeof(replacement.pass));
+    assert(remember(saved, replacement, false)); // USB provisioned, awaiting connection.
+    assert(saved.size() == 3 && saved[1].pass[0] == 'o');
+    assert(remember(saved, home, true)); // Original credentials still work.
+    assert(saved.size() == 2 && find(saved, home.name())->pass[0] == 'o');
+    assert(remember(saved, replacement, true)); // Successful password change.
+    assert(saved.size() == 2 && find(saved, home.name())->pass[63] == 'P');
+    assert(find(saved, "Away") && !find(saved, "Away")->pass[0]);
+}
+
 void exercise(int width, int height) {
     lv_display_set_resolution(lv_display_get_default(), width, height);
     closed = false;
@@ -65,6 +90,16 @@ void exercise(int width, int height) {
     for (int i = 0; i < 6; ++i)
         assert(lv_obj_get_child(nav, i) == lv_obj_get_parent(named(tabs[i])));
     tap("Wi-Fi");
+    tap("Test remembered");
+    assert(joined == "Test remembered" && key == "saved" && !find(lv_layer_top(), &lv_keyboard_class));
+    tap("Change password");
+    auto *editKeyboard = find(lv_layer_top(), &lv_keyboard_class);
+    assert(editKeyboard);
+    auto *newPassword = lv_keyboard_get_textarea(editKeyboard);
+    assert(lv_textarea_get_password_mode(newPassword) && lv_textarea_get_text(newPassword)[0] == 0);
+    lv_textarea_set_text(newPassword, "replacement");
+    tap("Connect");
+    assert(joined == "Test remembered" && key == "replacement");
     tap("Hidden network");
     auto *keyboard = find(lv_layer_top(), &lv_keyboard_class);
     assert(keyboard);
@@ -190,6 +225,7 @@ uint32_t wifi_link_state() { return link; }
 WifiStatus wifi_status() { return networks; }
 unsigned wifi_revision() { return networks.revision; }
 bool wifi_scan() { ++scans; return true; }
+bool wifi_join_saved(std::string_view s) { joined = s; key = "saved"; return true; }
 bool wifi_join(std::string_view s, std::string_view p) {
     joined = s;
     key = p;
@@ -215,6 +251,7 @@ bool savePreferences() {
 }
 } // namespace panel
 int main() {
+    savedProfiles();
     lv_init();
     auto *d = lv_display_create(1024, 600);
     static std::vector<uint16_t> buffer(1024 * 600);
