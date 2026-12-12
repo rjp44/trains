@@ -1,18 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Corridor, withStationReports } from '../rail.mjs';
+import { Corridor, withStationReports, berthDiagram, junctionReplayPoints, junctionPathSlots } from '../rail.mjs';
 import { createProjection } from '../esp32/projection.mjs';
 import { watchStations } from '../public/rail-watch.mjs';
 import { trainLabel } from '../public/train-label.mjs';
 
 const asset = name => readFileSync(new URL('../public/data/'+name, import.meta.url));
 const layout = JSON.parse(asset('corridor.json')), recording = JSON.parse(asset('christmas-replay.json'));
+const diagram = berthDiagram(layout), points = junctionReplayPoints(layout, diagram);
 const tunesByHead = {'1P25':'polar','1H25':'wish','1Y25':'joy','6S25':'deck',
   '6B25':'jingle','6T25':'deck','1B25':'birthday'};
 
 test('Christmas labels resolve on both panels and the birthday trains terminate together at Hemel', () => {
-  const board = new Corridor(layout), {project, markers} = createProjection(layout);
+  const board = new Corridor(layout, undefined, points), {project, markers} = createProjection(layout, points);
   const seen = new Map(), times = Map.groupBy(recording.frames, f => f.time);
   const stations = watchStations(layout);
   for (const [time, frames] of times) {
@@ -52,25 +53,25 @@ test('Christmas labels resolve on both panels and the birthday trains terminate 
         'A horn coincides with its own working at the watched station');
     }
     if (ms < 372000) {
-      assert.notEqual(state.values.R13143, '1B25');
+      assert.notEqual(state.values.R13144, '1B25');
       assert.notEqual(state.values.R15145, '1A25');
     } else {
-      assert.deepEqual(active.map(m => m.id), ['R13143','R15145']);
+      assert.deepEqual(active.map(m => m.id), ['R13144','R15145']);
       for (const [berth,head,origin,line,slot] of [
-        ['R13143','1B25','Pickering','fast',0], ['R15145','1A25','St Albans','slow',2]]) {
+        ['R13144','1B25','Pickering','Up fast',0], ['R15145','1A25','St Albans','Down slow',2]]) {
         assert.equal(state.values[berth],head);
         const row = snapshot.rows[markers.findIndex(m => m.id === berth)];
         assert.equal(row[6],'HMLbd');
-        assert.deepEqual(snapshot.cards[slot].slice(0,4),[head,'Down '+line+' | At Hemel',
+        assert.deepEqual(snapshot.cards[slot].slice(0,4),[head,line+' | At Hemel',
           origin+' to Hemel Hempstead','Birthday Express | Booked 08:31 | on time']);
       }
     }
   }
   assert.equal(seen.size,14);
   assert.ok(recording.frames.some(f => f.time-recording.startTime === 372000 &&
-    f.values?.R13143 === '1B25' && f.values?.R15145 === '1A25'));
+    f.values?.R13144 === '1B25' && f.values?.R15145 === '1A25'));
   assert.equal(recording.frames.at(-1).time - recording.startTime,396000);
-  assert.equal(recording.cues.filter(c => c.tune === 'birthday').length,1);
+  assert.deepEqual(recording.cues.filter(c => c.tune === 'birthday').map(c => [c.ms,c.down]), [[372000,false]]);
   assert.deepEqual(recording.cues.filter(c => c.station === 'HML').map(c => [c.ms,c.tune,c.stops]),
     [[6000,'polar',true],[24000,'deck',false],[138000,'wish',true],[156000,'jingle',false],
      [270000,'joy',true],[288000,'deck',false],[372000,'birthday',true]]);
@@ -78,12 +79,15 @@ test('Christmas labels resolve on both panels and the birthday trains terminate 
   assert.equal(trainLabel({id:'real',operator:'VT',destination:'Hollybush'}),'');
 });
 
-test('the St Albans working leaves the Abbey, disappears beyond the Up Slow and returns on the Down Slow', () => {
-  const board = new Corridor(layout), {markers} = createProjection(layout);
-  const route = [], id = 'XM1A25BD25';
+test('the birthday trains take the Abbey yard connection to Bushey and the Up Fast from the north', () => {
+  const board = new Corridor(layout, undefined, points), {markers} = createProjection(layout, points);
+  const route = [], fast = [], id = 'XM1A25BD25';
   for (const [time, frames] of Map.groupBy(recording.frames, f => f.time)) {
     for (const f of frames) board.apply(f);
     const state = withStationReports(board);
+    const pickering = markers.filter(m => state.values[m.id] === '1B25');
+    assert.ok(pickering.length <= 1);
+    if (pickering.length && fast.at(-1) !== pickering[0].id) fast.push(pickering[0].id);
     const occupied = markers.filter(m => state.values[m.id] === '1A25');
     assert.ok(occupied.length <= 1, 'one marker per train');
     const berth = occupied[0];
@@ -96,10 +100,21 @@ test('the St Albans working leaves the Abbey, disappears beyond the Up Slow and 
     if (route.at(-1)?.berth !== berth?.id) route.push({berth:berth?.id, ms:time-recording.startTime});
   }
   const track = id => layout.tracks.find(t => t.id === id).berths;
-  const toWatford = track('US').filter(b => b.mile <= -7.0625).reverse().map(b => b.id);
+  assert.deepEqual(fast, track('UF').filter(b => b.mile >= 0).reverse().map(b => b.id));
+  const connection = layout.junction.paths.find(path => path.route === 'abbey');
+  const bay = layout.junction.paths.find(path => path.route === 'bay');
+  const joins = ['WJXYRD','WJXUSJ'].map(id => points.find(point => point.id === id));
+  assert.deepEqual(joins.map(p => [p.x,p.lane]),
+    [junctionPathSlots(diagram, connection)[0], junctionPathSlots(diagram, bay)[0]]);
+  const beyondJunction = track('US').filter(b => diagram.positions.get(b.id) < joins[1].x).reverse();
+  assert.deepEqual(beyondJunction.slice(0,2).map(b => b.id), ['WJ0364', 'WJ0362']); // Bushey approach and station.
   const toHemel = track('DS').filter(b => b.mile <= 0).map(b => b.id);
   assert.deepEqual(route.map(s => s.berth), ['ABSAA','ABPKT','ABHWW','ABBWO','ABGSN','ABWFN','WJ0856',
-    ...toWatford, undefined, ...toHemel]);
+    ...joins.map(p => p.id), ...beyondJunction.map(b => b.id), undefined, ...toHemel]);
+  const live = createProjection(layout), replay = createProjection(layout, points);
+  assert.equal(live.fingerprint, replay.fingerprint);
+  assert.deepEqual(replay.markers.slice(0, live.markers.length), live.markers);
+  for (const point of joins) assert.ok(!new Corridor(layout).meta.has(point.id));
   const gap = route.findIndex(s => !s.berth);
   assert.equal(route[gap+1].ms-route[gap].ms,18000);
 });

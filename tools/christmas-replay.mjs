@@ -1,12 +1,12 @@
 // Build a synthetic recording in the ordinary Hemel train-describer format.
 // Timing-point names are drawn from Network Rail CORPUS and the historical stations.
 import {readFileSync, writeFileSync} from 'node:fs';
-import {berthDiagram, corridorTracks} from '../rail.mjs';
+import {berthDiagram, corridorTracks, junctionReplayPoints} from '../rail.mjs';
 import {watchStations} from '../public/rail-watch.mjs';
 
 const data = new URL('../public/data/', import.meta.url);
 const layout = JSON.parse(readFileSync(new URL('corridor.json', data)));
-const positions = berthDiagram(layout).positions;
+const diagram = berthDiagram(layout), {positions} = diagram;
 const startTime = Date.UTC(2026, 11, 25, 8, 25);
 const stepMs = 3000, stepsPerTrip = 44;
 const dc = layout.branches.find(b => b.id === 'dc');
@@ -56,13 +56,16 @@ const birthdayArrival = 124;
 const watford = layout.stations.find(s => s.code === 'WFJ');
 const hemel = layout.stations.find(s => s.code === 'HML');
 const mainBerths = id => layout.tracks.find(t => t.id === id).berths;
-const inbound = id => mainBerths(id).filter(b => b.mile <= hemel.mile).sort((a,b) => a.mile - b.mile);
-const downFast = inbound('DF'), downSlow = inbound('DS');
-const upSlow = mainBerths('US').filter(b => b.mile <= watford.mile).sort((a,b) => b.mile - a.mile);
+const upFast = mainBerths('UF').filter(b => b.mile >= hemel.mile).sort((a,b) => b.mile - a.mile);
+const downSlow = mainBerths('DS').filter(b => b.mile <= hemel.mile).sort((a,b) => a.mile - b.mile);
+const points = junctionReplayPoints(layout, diagram);
+const yard = points.find(p => p.id === 'WJXYRD'), merge = points.find(p => p.id === 'WJXUSJ');
+const upSlow = [yard, merge, ...mainBerths('US').filter(b => positions.get(b.id) < merge.x)
+  .sort((a,b) => b.mile - a.mile)];
 const abbey = layout.branches.find(branch => branch.id === 'abbey');
 const branchStops = abbey.stations.filter(s => s.code !== watford.code).sort((a,b) => b.distance-a.distance);
 const platform11 = abbey.tracks[0].berths.filter(b => b.platform === '11');
-const fastStart = birthdayArrival - downFast.length + 1;
+const fastStart = birthdayArrival - upFast.length + 1;
 const slowReturn = birthdayArrival - downSlow.length + 1;
 const offscreenSteps = 6, stepsPerBranchStop = 2;
 const slowOutbound = slowReturn - offscreenSteps - upSlow.length;
@@ -116,9 +119,9 @@ for (let step = 0; step < 3 * stepsPerTrip; ++step) {
   if (step >= slowReturn)
     placeTrain(values, services, downSlow, Math.min(step-slowReturn, downSlow.length-1), stAlbans);
   if (step >= fastStart)
-    placeTrain(values, services, downFast, Math.min(step-fastStart, downFast.length-1), pickering);
+    placeTrain(values, services, upFast, Math.min(step-fastStart, upFast.length-1), pickering);
   if (step === birthdayArrival)
-    cues.push({ms:time-startTime, station:'HML', tune:'birthday', down:true, stops:true});
+    cues.push({ms:time-startTime, station:'HML', tune:'birthday', down:false, stops:true});
   for (const key of Object.keys(previousValues)) if (!(key in values)) values[key] = '';
   const firstFrame = frames.length;
   const serviceSnapshot = JSON.stringify(services);

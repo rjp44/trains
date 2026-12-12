@@ -39,7 +39,7 @@ function detail(service) {
   ];
 }
 
-export function createProjection(layout) {
+export function createProjection(layout, replayPoints = []) {
   if (layout.profile === 'regional') {
     const markers = regionalMarkers(layout);
     const fingerprint = crc32(JSON.stringify(layout.tracks));
@@ -53,6 +53,8 @@ export function createProjection(layout) {
   }
   const markers = corridorTracks(layout).flatMap((track) => track.berths.map((b) => ({ ...b, track })));
   const fingerprint = crc32(markers.map((b) => [b.id, b.bit || ''].join('/')).join(','));
+  // The live bridge and existing firmware share this prefix of marker indices and its fingerprint.
+  markers.push(...replayPoints);
   const berths = hemelBerths(layout);
   function project(board, lookup, live = false, now = Date.now()) {
     const state = withStationReports(board);

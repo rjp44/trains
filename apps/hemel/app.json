@@ -1,7 +1,7 @@
 {
   "id": "hemel",
   "name": "Hemel rail monitor",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "adapter": "hemel-corridor/1",
   "viewport": [
     1024,

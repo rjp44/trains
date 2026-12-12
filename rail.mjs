@@ -8,7 +8,7 @@ export const corridorTracks = (layout) => [
 
 // Each train-describer area publishes a full snapshot followed by sparse updates.
 export class Corridor {
-  constructor(layout, freightCategory) {
+  constructor(layout, freightCategory, replayPoints = []) {
     this.freightCategory = freightCategory;
     this.areas = layout.areas;
     this.meta = new Map();
@@ -19,6 +19,8 @@ export class Corridor {
         if (berth.bit) this.meta.set(berth.bit, { kind: 'signal', label: berth.signal, track: track.name });
       }
     }
+    for (const point of replayPoints)
+      this.meta.set(point.id, { kind: 'berth', label: point.location, track: point.track.name });
     this.values = {};
     this.events = [];
     this.services = {};
@@ -325,6 +327,15 @@ export function junctionPathSlots(diagram, path) {
   const ends = { SAA: diagram.abbeyEnd };
   for (const line of diagram.dcLines) ends[line.id + 'Edge'] = line.start;
   return path.slots.map(([slot, lane]) => [typeof slot === 'number' ? origin + slot : ends[slot], lane]);
+}
+
+// Replay-only positions sit on the same turnout vertices as the visible rails.
+export function junctionReplayPoints(layout, diagram) {
+  return layout.junction.paths.filter(path => path.replayPoint).map(path => {
+    const {id, vertex, location} = path.replayPoint;
+    const [x, lane] = junctionPathSlots(diagram, path)[vertex];
+    return {id, x, lane, location, kind:'replay-point', track:{branch:path.route, name:path.name}};
+  });
 }
 
 // Fit labels independently in each horizontal band of the diagram. The station

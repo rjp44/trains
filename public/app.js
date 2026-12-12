@@ -14,6 +14,7 @@ import {
   berthDiagram,
   fitStationNames,
   junctionPathSlots,
+  junctionReplayPoints,
 } from '/rail.mjs';
 import { createLiveFeed } from '/live.mjs';
 import { optionalHemelStops, stationArrivals, isTrainCode, hemelBerths, hemelTrains, cardCandidates, cardRotation, schedulePath, readHemelSchedule, describeCard, stationName, operatorDescription } from '/hemel.mjs';
@@ -99,6 +100,8 @@ const markers = corridorTracks(layout).flatMap((track) =>
     x: diagram.positions.get(berth.id) + (berth.kind === 'station-report' && berth.station === 'WFJ' ? 0.25 : 0),
   })),
 );
+const replayPoints = junctionReplayPoints(layout, diagram);
+markers.push(...replayPoints);
 const byBit = new Map(markers.filter((m) => m.bit).map((m) => [m.bit, m]));
 const byBerth = new Map(markers.map((m) => [m.id, m]));
 const hemel = hemelBerths(layout);
@@ -275,7 +278,7 @@ function activate(parent, xy, key, label) {
   return el;
 }
 function markerLocation(m) {
-  if (m.kind === 'station-report') return m.location;
+  if (m.kind === 'station-report' || m.kind === 'replay-point') return m.location;
   return (m.platform ? 'Platform ' + m.platform + ' · ' : '') + 'berth ' + m.id.slice(2);
 }
 // The camera owns the infrastructure. Feed updates own only these two SVG layers.
@@ -463,6 +466,7 @@ function stationLabel(plot, { station, column, labelX, width, size, label }, y) 
   });
 }
 function berthLane(marker) {
+  if (marker.lane !== undefined) return marker.lane;
   if (marker.platform) return laneByPlatform.get(marker.platform);
   if (marker.track.branch === 'abbey') return 10;
   if (marker.track.id === 'harrow') return 2.5;
@@ -1103,7 +1107,7 @@ function seek(time, sound = false) {
       settings.sound.play(cue.down, cue.stops, '../data/'+tunes[cue.tune]);
   }
   if (!replayBoard || time < cursor) {
-    replayBoard = new Corridor(layout);
+    replayBoard = new Corridor(layout, undefined, replayPoints);
     index = 0;
     if (trainSelection) {
       if (popout.open) popout.close();

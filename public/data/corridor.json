@@ -1718,6 +1718,7 @@
       {
         "route": "bay",
         "name": "Up Slow to bay platform 10",
+        "replayPoint": { "id": "WJXUSJ", "vertex": 0, "location": "Up Slow junction towards Bushey" },
         "slots": [
           [
             -2.5,
@@ -1736,6 +1737,7 @@
       {
         "route": "abbey",
         "name": "Watford yard connection and Abbey single line",
+        "replayPoint": { "id": "WJXYRD", "vertex": 0, "location": "Watford yard junction" },
         "slots": [
           [
             -1.45,

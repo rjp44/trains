@@ -8,7 +8,7 @@ import { regionalScene } from './regional-scene.mjs';
 import { resolve } from 'node:path';
 // Build-time only. The device consumes const geometry and timestamped marker changes.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { Corridor, berthDiagram, fitStationNames, junctionPathSlots } from '../rail.mjs';
+import { Corridor, berthDiagram, fitStationNames, junctionPathSlots, junctionReplayPoints } from '../rail.mjs';
 import { createProjection } from './projection.mjs';
 
 const [width, height] = process.argv.slice(2, 4).map(Number);
@@ -20,7 +20,8 @@ const layout = data('corridor'),
   diagram = regional ? null : berthDiagram(layout);
 const home = diagram?.columns.get('HML'),
   round = Math.round;
-const { markers, project, fingerprint } = createProjection(layout);
+const replayPoints = regional ? [] : junctionReplayPoints(layout, diagram);
+const { markers, project, fingerprint } = createProjection(layout, replayPoints);
 const stations = watchStations(layout);
 const markerIds = new Map(markers.map((b,i)=>[b.id,i]));
 const tables = {
@@ -76,7 +77,7 @@ array(
       directionalTrack(b),
       b.platform
         ? 'P' + b.platform
-        : stationsByCode.get(b.station) ||
+        : (b.kind === 'replay-point' && b.location) || stationsByCode.get(b.station) ||
           (b.kind === 'station-report' ? stationsByCode.get(b.id.slice(2)) : ''),
     ]
       .filter(Boolean)
@@ -302,7 +303,7 @@ function compileView(view) {
     // timetable position. Give them distinct anchors on the same platform
     // so the camera can make room when both report a train.
     const reportOffset = camera && b.kind === 'station-report' && b.station === 'WFJ' ? 0.25 : 0;
-    const at = x(diagram.positions.get(b.id) + reportOffset),
+    const at = x((b.x ?? diagram.positions.get(b.id)) + reportOffset),
       branch = b.track.branch;
     if (!visible(at) || (!merged && (branch || (!camera && !b.pilot)))) continue;
     const n = b.platform
@@ -314,7 +315,7 @@ function compileView(view) {
           : b.track.id === 'down'
             ? 2
             : 3;
-    const y = branch ? lane(n) : mainY(layout.tracks.findIndex((t) => t.id === b.track.id));
+    const y = branch ? lane(b.lane ?? n) : mainY(layout.tracks.findIndex((t) => t.id === b.track.id));
     const small = zoom < (branch ? 1.7 : 0.6);
     placed.push([
       index,
@@ -417,7 +418,7 @@ for (const [name, file] of [
   ...(!regional ? [['christmas', 'christmas-replay']] : []),
 ]) {
   const recording = data(regional ? 'replay' : file),
-    board = new Corridor(layout);
+    board = new Corridor(layout, undefined, replayPoints);
   const start = recording.startTime ?? recording.frames[0].time;
   if (name === 'christmas') {
     const tunes = recording.tunes ?? {jingle:'polar-express-jingle-bells.wav', deck:'santa-enterprises-deck-the-halls.wav'};
